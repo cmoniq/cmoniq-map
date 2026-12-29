@@ -1,0 +1,3 @@
+dist/
+.tsc-cache/
+node_modules/

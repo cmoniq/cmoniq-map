@@ -1,0 +1,53 @@
+{
+  "name": "@cmoniq/cmoniq-map",
+  "version": "0.1.0",
+  "description": "Shared interface map format, Cmoniq tool connections, strict public-list validator, and layered renderer",
+  "keywords": [
+    "cmoniq",
+    "ai-coding-agents",
+    "developer-tools",
+    "local-first",
+    "interface-map",
+    "typescript"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cmoniq/cmoniq-map.git"
+  },
+  "homepage": "https://cmoniq.eu/#tools",
+  "bugs": {
+    "url": "https://github.com/cmoniq/cmoniq-map/issues"
+  },
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    },
+    "./styles.css": "./design-system/cmoniq-map.css"
+  },
+  "files": [
+    "dist/src",
+    "design-system/cmoniq-map.css",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "if [ -f ../lib/build_atomic.mjs ]; then node ../lib/build_atomic.mjs; else tsc; fi",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && if [ -f ../lib/run_tests.mjs ]; then node ../lib/run_tests.mjs dist/test/*.test.js; else node --test --test-concurrency=4 dist/test/*.test.js; fi",
+    "test:file": "sh -c 'if [ -f ../lib/run_targeted_tests.mjs ]; then exec node ../lib/run_targeted_tests.mjs \"$@\"; else exec node --test \"$@\"; fi' --",
+    "clean": "rm -rf dist"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

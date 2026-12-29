@@ -1,0 +1,219 @@
+import { createEl, createSvg, createTypeSample } from "./dom-elements.js"
+import {
+  collectPartLayerEntries,
+  LAYER_STATE_META,
+  listLoadingLayers,
+  listUnavailableLayers,
+} from "./layers.js"
+import { getMachineMembers } from "./render-canvas.js"
+import type {
+  LayerSnapshot,
+  MapConnection,
+  MapDocument,
+  MapLevelId,
+  MapPart,
+  MapWarning,
+  RenderMapOptions,
+  TopologyLink,
+  TopologyNode,
+} from "./types.js"
+
+export interface InspectorRefs {
+  readonly panel: HTMLElement
+  readonly title: HTMLElement
+  readonly note: HTMLElement
+  readonly facts: HTMLElement
+  readonly diveButton: HTMLButtonElement
+  readonly clearButton: HTMLButtonElement
+  readonly layersDetails: HTMLDetailsElement
+  readonly layersSummary: HTMLElement
+  readonly layersList: HTMLUListElement
+  readonly list: HTMLUListElement
+}
+
+export interface InspectorInput {
+  readonly doc: Document
+  readonly refs: InspectorRefs
+  readonly map: MapDocument
+  readonly level: MapLevelId
+  readonly view: string
+  readonly component: string | null
+  readonly machine: string | null
+  readonly search: string
+  readonly filtered: boolean
+  readonly shownEdges: readonly (MapConnection | TopologyLink)[]
+  readonly toolById: ReadonlyMap<string, MapPart>
+  readonly machineById: ReadonlyMap<string, TopologyNode>
+  readonly layerStore: ReadonlyMap<string, LayerSnapshot>
+  readonly activeLayers: ReadonlySet<string>
+  readonly resolveDocs: RenderMapOptions["resolveDocs"]
+  readonly onHover: (edge: MapConnection | TopologyLink | null) => void
+}
+
+/** Render unknown-type warnings, unavailable-layer banners, and loading-layer indicators. */
+export function renderNotices(
+  doc: Document,
+  list: HTMLUListElement,
+  warnings: readonly MapWarning[],
+  layerStore: ReadonlyMap<string, LayerSnapshot>,
+  activeLayers: ReadonlySet<string>,
+): void {
+  const items: HTMLLIElement[] = []
+  for (const warning of warnings) {
+    items.push(createEl(doc, "li", { class: "lc-map-warning", role: "status", text: warning.message }))
+  }
+  for (const layer of listUnavailableLayers(layerStore, activeLayers)) {
+    const reason = layer.reason ? ` (${layer.reason})` : ""
+    items.push(
+      createEl(doc, "li", {
+        class: "lc-map-warning is-unavailable",
+        role: "status",
+        text: `${layer.name}: not available${reason}.`,
+      }),
+    )
+  }
+  for (const layer of listLoadingLayers(layerStore, activeLayers)) {
+    items.push(
+      createEl(doc, "li", { class: "lc-map-warning", role: "status" }, [
+        createEl(doc, "span", { class: "lc-loading" }, [
+          createEl(doc, "span", { class: "lc-loading-icon", "aria-hidden": "true" }),
+          createEl(doc, "span", { text: `${layer.name}: loading...` }),
+        ]),
+      ]),
+    )
+  }
+  list.replaceChildren(...items)
+  list.hidden = items.length === 0
+}
+
+/** Render the side inspector panel with title, layer breakdown, and numbered connections. */
+export function renderInspectorPanel(input: InspectorInput): void {
+  const { doc, refs, map, level, view, component, machine, search, filtered, shownEdges, toolById, machineById } = input
+  const chosenTool = level === "tools" && component ? toolById.get(component) ?? null : null
+  const chosenMachine =
+    level === "machines" && component
+      ? machineById.get(component) ?? null
+      : machine
+        ? machineById.get(machine) ?? null
+        : null
+  const chosen = level === "tools" ? chosenTool : chosenMachine
+  const activeView = level === "tools" ? map.tools.views?.find((v) => v.id === view) : undefined
+  const unit = level === "tools" ? "connection" : "link"
+
+  refs.title.textContent =
+    machine && chosenMachine
+      ? `Tools on ${chosenMachine.name}`
+      : chosen?.name ?? activeView?.name ?? (level === "tools" ? "Tools and services" : "Machines and platforms")
+  refs.note.textContent = chosen?.what ?? activeView?.note ?? ""
+
+  const facts = [`${shownEdges.length} ${unit}${shownEdges.length === 1 ? "" : "s"}`]
+  if (chosen?.at) facts.push(chosen.at)
+  refs.facts.replaceChildren(facts.join(", "))
+  if (chosen?.docs) {
+    const href = input.resolveDocs ? input.resolveDocs(chosen.docs) : map.docsBase ? `${map.docsBase}${chosen.docs}` : chosen.docs
+    refs.facts.append(" ", createEl(doc, "a", { href, text: "Documentation" }))
+  }
+
+  const activeRecords = component !== null ? collectPartLayerEntries(input.layerStore, input.activeLayers, component) : []
+  const unavailable = listUnavailableLayers(input.layerStore, input.activeLayers)
+  const showLayerBox = component !== null && (activeRecords.length > 0 || unavailable.length > 0)
+  refs.layersDetails.hidden = !showLayerBox
+  if (showLayerBox) {
+    const hasIssue = activeRecords.some((r) => r.entry.state !== "ok") || unavailable.length > 0
+    refs.layersSummary.textContent = `Layers: ${activeRecords.length} reported${unavailable.length > 0 ? `, ${unavailable.length} not available` : ""}`
+    const rows: HTMLLIElement[] = []
+    for (const record of activeRecords) {
+      const meta = LAYER_STATE_META[record.entry.state]
+      const textBlock = createEl(doc, "div", {}, [
+        createEl(doc, "strong", { text: record.layerName }),
+        createEl(doc, "span", { text: ` — ${record.entry.text}` }),
+      ])
+      if (record.entry.link) textBlock.append(" ", createEl(doc, "a", { href: record.entry.link, text: "Open" }))
+      rows.push(
+        createEl(doc, "li", {}, [
+          createEl(doc, "span", { class: `lc-map-badge is-${record.entry.state}`, role: "img", "aria-label": meta.name, text: meta.sign }),
+          textBlock,
+        ]),
+      )
+      for (const detail of record.entry.details ?? []) {
+        const detailState = detail.state ?? record.entry.state
+        rows.push(
+          createEl(doc, "li", {}, [
+            createEl(doc, "span", {
+              class: `lc-map-badge is-${detailState}`,
+              role: "img",
+              "aria-label": LAYER_STATE_META[detailState].name,
+              text: LAYER_STATE_META[detailState].sign,
+            }),
+            createEl(doc, "div", {}, [
+              createEl(doc, "strong", { text: detail.label }),
+              createEl(doc, "span", { text: ` — ${detail.text}` }),
+            ]),
+          ]),
+        )
+      }
+    }
+    for (const layer of unavailable) {
+      rows.push(
+        createEl(doc, "li", {}, [
+          createEl(doc, "span", { class: "lc-map-badge is-unavailable", role: "img", "aria-label": "Not available", text: "–" }),
+          createEl(doc, "div", {}, [
+            createEl(doc, "strong", { text: layer.name }),
+            createEl(doc, "span", { text: ` — not available${layer.reason ? ` (${layer.reason})` : ""}` }),
+          ]),
+        ]),
+      )
+    }
+    refs.layersList.replaceChildren(...rows)
+    refs.layersDetails.open = hasIssue
+  }
+
+  const memberCount = level === "machines" && chosenMachine ? getMachineMembers(chosenMachine, map.tools.components).size : 0
+  refs.diveButton.hidden = memberCount === 0
+  refs.diveButton.textContent = memberCount === 1 ? "Show its connections to the tools" : `Show the ${memberCount} parts on it`
+
+  const types = level === "tools" ? map.tools.types : (map.topology?.types ?? {})
+  refs.list.replaceChildren(
+    ...shownEdges.map((edge, index) => {
+      const fromName = (level === "tools" ? toolById.get(edge.from)?.name : machineById.get(edge.from)?.name) ?? edge.from
+      const toName = (level === "tools" ? toolById.get(edge.to)?.name : machineById.get(edge.to)?.name) ?? edge.to
+      const arrow = createSvg(doc, "svg", { viewBox: "0 0 16 16", role: "img", "aria-label": "to" }, [
+        createSvg(doc, "path", { d: "M1 8h13M9 3l5 5-5 5" }),
+      ])
+      const rowChildren: HTMLElement[] = [
+        createEl(doc, "p", { class: "lc-map-row-ends" }, [
+          ...(level === "tools" && filtered ? [createEl(doc, "span", { class: "lc-map-number", text: String(index + 1) })] : []),
+          createEl(doc, "strong", { text: fromName }),
+          arrow,
+          createEl(doc, "strong", { text: toName }),
+        ]),
+      ]
+      if (edge.what) rowChildren.push(createEl(doc, "p", { class: "lc-map-row-what", text: edge.what }))
+      const atNodes: (Node | string)[] = [createTypeSample(doc, edge.type), createEl(doc, "span", { text: types[edge.type] ?? edge.type })]
+      if (edge.at) atNodes.push(createEl(doc, "code", { text: edge.at }))
+      rowChildren.push(createEl(doc, "p", { class: "lc-map-row-at" }, atNodes))
+      if (edge.src) {
+        rowChildren.push(
+          createEl(doc, "details", {}, [
+            createEl(doc, "summary", { text: "Source" }),
+            ...edge.src.split(", ").map((s) => createEl(doc, "code", { text: s })),
+          ]),
+        )
+      }
+      const row = createEl(doc, "li", {}, rowChildren)
+      row.addEventListener("pointerenter", () => input.onHover(edge))
+      row.addEventListener("pointerleave", () => input.onHover(null))
+      return row
+    }),
+  )
+  if (shownEdges.length === 0) {
+    refs.list.append(
+      createEl(doc, "li", {
+        text: search ? "Nothing matches this search on this level." : "No connection is known for this part.",
+      }),
+    )
+  }
+  refs.list.scrollTop = 0
+  refs.clearButton.disabled = !filtered
+  refs.panel.classList.toggle("is-open", component !== null)
+}
