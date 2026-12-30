@@ -76,6 +76,18 @@ controller.setLayer({
 })
 ```
 
+## API
+
+| Export | What it does |
+|---|---|
+| `createPublicMap()` | Builds a fresh public-only `MapDocument` from `PUBLIC_PARTS` and `PUBLIC_INTERFACES` |
+| `validatePublicInterfaces(entries, options?)` | Strictly validates `{ from, to, type }` entries against `PUBLIC_PART_IDS` and `PUBLIC_INTERFACE_TYPES`, refusing extra fields or duplicates |
+| `mergeMaps(base, overlay?)` | Merges a host-loaded private overlay onto the public map and places unpositioned parts deterministically |
+| `filterVisibleMap(map, installedParts?)` | Keeps installed Cmoniq tools plus neutral and non-Cmoniq parts and edges with both ends visible |
+| `prepareMapForRender(map, options?)` | Places unpositioned parts and skips connections with unknown types, returning structured `MapWarning` notices |
+| `mountMap(container, map, options?)` | Mounts the interactive tools/machines SVG map, side inspector, scoped keyboard controls, and async layer timers |
+| `createLayerStore`, `beginLayerLoad`, `applyLayerSnapshot`, `markLayerUnavailable`, `expireTimedOutLayers`, `collectPartLayerEntries` | Pure layer state machine with timeout expiration, `MapPart.project` matching, and stale-entry clearing |
+
 ## Stylesheet
 
 Import or serve `@cmoniq/cmoniq-map/styles.css` after your Ligne Claire base sheets (`tokens.css`,
@@ -93,6 +105,21 @@ Import or serve `@cmoniq/cmoniq-map/styles.css` after your Ligne Claire base she
 - **Unknown types in older libraries:** `prepareMapForRender()` skips connections whose `type` is
   not in the library's known types map and reports a visible warning instead of losing the map.
 
+<!-- generated: public-kit.readme-footer -->
+## Documentation
+
+| Document | What's Inside |
+| :--- | :--- |
+| **[`llms.txt`](llms.txt)** | Compact machine-friendly entry point for coding agents |
+
 ## License
 
-Apache-2.0
+> [!NOTE]
+> Licensed under **Apache License 2.0 (`Apache-2.0`)** — free, local, open source software running on your machine.
+
+---
+
+<p align="center">
+  <sub>Part of the <strong>Cmoniq</strong> modular AI-engineering toolset &middot; <code>@cmoniq/cmoniq-map</code></sub>
+</p>
+<!-- /generated -->

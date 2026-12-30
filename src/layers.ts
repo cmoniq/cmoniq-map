@@ -1,4 +1,4 @@
-import type { LayerEntry, LayerSnapshot, LayerState } from "./types.js"
+import type { LayerEntry, LayerSnapshot, LayerState, MapPart } from "./types.js"
 
 /**
  * Default time budget (ms) for a single host layer request before it is marked unavailable.
@@ -130,17 +130,28 @@ export function expireTimedOutLayers(store: Map<string, LayerSnapshot>, nowMs: n
   return expired
 }
 
-/** Collect all ready layer entries targeting `partId` across the active layer set. */
+/**
+ * Collect all ready layer entries targeting `part` across the active layer set.
+ *
+ * Accepts either a plain part ID or a `MapPart` (matching both `part.id` and optional
+ * `part.project` without duplicating entries when `part.id === part.project`).
+ */
 export function collectPartLayerEntries(
   store: ReadonlyMap<string, LayerSnapshot>,
   activeLayerIds: ReadonlySet<string>,
-  partId: string,
+  part: string | Pick<MapPart, "id" | "project">,
 ): readonly PartLayerRecord[] {
+  const partId = typeof part === "string" ? part : part.id
+  const projectId = typeof part === "string" ? undefined : part.project
   const records: PartLayerRecord[] = []
   for (const [layerId, layer] of store) {
     if (!activeLayerIds.has(layerId) || layer.status !== "ready") continue
+    const seen = new Set<LayerEntry>()
     for (const entry of layer.entries) {
-      if (entry.part === partId) {
+      const matchesId = entry.part === partId
+      const matchesProject = projectId !== undefined && projectId !== partId && entry.part === projectId
+      if ((matchesId || matchesProject) && !seen.has(entry)) {
+        seen.add(entry)
         records.push({ layerId, layerName: layer.name, entry })
       }
     }

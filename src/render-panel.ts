@@ -4,6 +4,7 @@ import {
   LAYER_STATE_META,
   listLoadingLayers,
   listUnavailableLayers,
+  type PartLayerRecord,
 } from "./layers.js"
 import { getMachineMembers } from "./render-canvas.js"
 import type {
@@ -86,6 +87,52 @@ export function renderNotices(
   list.hidden = items.length === 0
 }
 
+function isExternalHref(href: string): boolean {
+  return /^https?:\/\//i.test(href)
+}
+
+function createOpenLink(doc: Document, href: string): HTMLAnchorElement {
+  return createEl(doc, "a", {
+    href,
+    ...(isExternalHref(href) ? { target: "_blank", rel: "noopener noreferrer" } : {}),
+    text: "Open",
+  })
+}
+
+interface InspectorLayerItem {
+  readonly record: PartLayerRecord
+  readonly memberLabel?: string
+}
+
+function collectInspectorLayerItems(input: InspectorInput, chosenTool: MapPart | null, chosenMachine: TopologyNode | null): readonly InspectorLayerItem[] {
+  const { level, component, map, toolById, layerStore, activeLayers } = input
+  if (component === null) return []
+  if (level === "tools") {
+    return collectPartLayerEntries(layerStore, activeLayers, chosenTool ?? component).map((record) => ({ record }))
+  }
+  const items: InspectorLayerItem[] = []
+  const seenMachine = new Set<string>()
+  for (const record of collectPartLayerEntries(layerStore, activeLayers, component)) {
+    const key = `${record.layerId}\0${record.entry.part}\0${record.entry.state}\0${record.entry.text}`
+    if (seenMachine.has(key)) continue
+    seenMachine.add(key)
+    items.push({ record })
+  }
+  if (chosenMachine) {
+    for (const memberId of getMachineMembers(chosenMachine, map.tools.components)) {
+      const member = toolById.get(memberId)
+      const memberLabel = member?.name ?? memberId
+      for (const record of collectPartLayerEntries(layerStore, activeLayers, member ?? memberId)) {
+        const key = `${record.layerId}\0${memberId}\0${record.entry.part}\0${record.entry.state}\0${record.entry.text}`
+        if (seenMachine.has(key)) continue
+        seenMachine.add(key)
+        items.push({ record, memberLabel })
+      }
+    }
+  }
+  return items
+}
+
 /** Render the side inspector panel with title, layer breakdown, and numbered connections. */
 export function renderInspectorPanel(input: InspectorInput): void {
   const { doc, refs, map, level, view, component, machine, search, filtered, shownEdges, toolById, machineById } = input
@@ -114,21 +161,22 @@ export function renderInspectorPanel(input: InspectorInput): void {
     refs.facts.append(" ", createEl(doc, "a", { href, text: "Documentation" }))
   }
 
-  const activeRecords = component !== null ? collectPartLayerEntries(input.layerStore, input.activeLayers, component) : []
+  const activeItems = collectInspectorLayerItems(input, chosenTool, chosenMachine)
   const unavailable = listUnavailableLayers(input.layerStore, input.activeLayers)
-  const showLayerBox = component !== null && (activeRecords.length > 0 || unavailable.length > 0)
+  const showLayerBox = component !== null && (activeItems.length > 0 || unavailable.length > 0)
   refs.layersDetails.hidden = !showLayerBox
   if (showLayerBox) {
-    const hasIssue = activeRecords.some((r) => r.entry.state !== "ok") || unavailable.length > 0
-    refs.layersSummary.textContent = `Layers: ${activeRecords.length} reported${unavailable.length > 0 ? `, ${unavailable.length} not available` : ""}`
+    const hasIssue = activeItems.some((item) => item.record.entry.state !== "ok") || unavailable.length > 0
+    refs.layersSummary.textContent = `Layers: ${activeItems.length} reported${unavailable.length > 0 ? `, ${unavailable.length} not available` : ""}`
     const rows: HTMLLIElement[] = []
-    for (const record of activeRecords) {
+    for (const { record, memberLabel } of activeItems) {
       const meta = LAYER_STATE_META[record.entry.state]
+      const heading = memberLabel ? `${record.layerName} (${memberLabel})` : record.layerName
       const textBlock = createEl(doc, "div", {}, [
-        createEl(doc, "strong", { text: record.layerName }),
+        createEl(doc, "strong", { text: heading }),
         createEl(doc, "span", { text: ` — ${record.entry.text}` }),
       ])
-      if (record.entry.link) textBlock.append(" ", createEl(doc, "a", { href: record.entry.link, text: "Open" }))
+      if (record.entry.link) textBlock.append(" ", createOpenLink(doc, record.entry.link))
       rows.push(
         createEl(doc, "li", {}, [
           createEl(doc, "span", { class: `lc-map-badge is-${record.entry.state}`, role: "img", "aria-label": meta.name, text: meta.sign }),
@@ -137,6 +185,11 @@ export function renderInspectorPanel(input: InspectorInput): void {
       )
       for (const detail of record.entry.details ?? []) {
         const detailState = detail.state ?? record.entry.state
+        const detailBlock = createEl(doc, "div", {}, [
+          createEl(doc, "strong", { text: detail.label }),
+          createEl(doc, "span", { text: ` — ${detail.text}` }),
+        ])
+        if (detail.link) detailBlock.append(" ", createOpenLink(doc, detail.link))
         rows.push(
           createEl(doc, "li", {}, [
             createEl(doc, "span", {
@@ -145,10 +198,7 @@ export function renderInspectorPanel(input: InspectorInput): void {
               "aria-label": LAYER_STATE_META[detailState].name,
               text: LAYER_STATE_META[detailState].sign,
             }),
-            createEl(doc, "div", {}, [
-              createEl(doc, "strong", { text: detail.label }),
-              createEl(doc, "span", { text: ` — ${detail.text}` }),
-            ]),
+            detailBlock,
           ]),
         )
       }

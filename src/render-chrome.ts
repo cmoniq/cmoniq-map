@@ -210,15 +210,18 @@ export function paintLayerBadges(
       badge.setAttribute("aria-label", LAYER_STATE_META[worst].name)
     }
   }
+  const partById = new Map(map.tools.components.map((part) => [part.id, part]))
   for (const [id, button] of toolBoxes) {
-    paintBadge(button, collectPartLayerEntries(layerStore, activeLayers, id).map((r) => r.entry.state))
+    paintBadge(button, collectPartLayerEntries(layerStore, activeLayers, partById.get(id) ?? id).map((r) => r.entry.state))
   }
   for (const [id, button] of machineBoxes) {
     const node = machineById.get(id)
     const memberIds = node ? [id, ...getMachineMembers(node, map.tools.components)] : [id]
     paintBadge(
       button,
-      memberIds.flatMap((partId) => collectPartLayerEntries(layerStore, activeLayers, partId).map((r) => r.entry.state)),
+      memberIds.flatMap((partId) =>
+        collectPartLayerEntries(layerStore, activeLayers, partById.get(partId) ?? partId).map((r) => r.entry.state),
+      ),
     )
   }
 }

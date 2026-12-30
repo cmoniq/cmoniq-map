@@ -76,6 +76,39 @@ test("layer state machine clears stale entries on reload/unavailable and enforce
   assert.equal(store.get("layer-b")?.reason, "connection refused")
 })
 
+test("collectPartLayerEntries matches MapPart.project without duplicating when id === project", () => {
+  const store = createLayerStore([
+    {
+      id: "reqs",
+      name: "Requirements",
+      status: "ready",
+      entries: [
+        { part: "proj-a", state: "attention", text: "28 of 30 proven" },
+        { part: "b-proj-a", state: "ok", text: "Instance healthy" },
+      ],
+    },
+  ])
+  const active = new Set(["reqs"])
+
+  // Second instance with project: "proj-a" receives both its own entry and the project entry.
+  const remoteEntries = collectPartLayerEntries(store, active, { id: "b-proj-a", project: "proj-a" })
+  assert.equal(remoteEntries.length, 2)
+  assert.deepEqual(
+    remoteEntries.map((r) => r.entry.part).sort(),
+    ["b-proj-a", "proj-a"],
+  )
+
+  // Instance with only project match (no direct id entry) inherits the project entry.
+  const inheritedOnly = collectPartLayerEntries(store, active, { id: "c-proj-a", project: "proj-a" })
+  assert.equal(inheritedOnly.length, 1)
+  assert.equal(inheritedOnly[0].entry.part, "proj-a")
+
+  // Primary instance where id === project must not duplicate its entry.
+  const primaryEntries = collectPartLayerEntries(store, active, { id: "proj-a", project: "proj-a" })
+  assert.equal(primaryEntries.length, 1)
+  assert.equal(primaryEntries[0].entry.part, "proj-a")
+})
+
 test("computeToolRoutes routes direct, bidirectional, and obstructed edges between a, b, c", () => {
   const centers = new Map<string, PixelPoint>([
     ["a", [100, 150]],

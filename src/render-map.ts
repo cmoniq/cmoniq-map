@@ -1,4 +1,5 @@
 import { createEl, createTypeSample, placeElement } from "./dom-elements.js"
+import { createLayerTimeoutScheduler } from "./layer-timeouts.js"
 import { applyLayerSnapshot, createLayerStore } from "./layers.js"
 import { prepareMapForRender } from "./merge-maps.js"
 import {
@@ -68,6 +69,7 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
   let resizeObserver: ResizeObserver | null = null
 
   const {
+    root,
     levelsGroup,
     viewsGroup,
     layersGroup,
@@ -202,10 +204,7 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
       button.addEventListener("click", () => {
         if (activeLayers.has(id)) activeLayers.delete(id)
         else activeLayers.add(id)
-        rebuildLayerButtons()
-        renderNotices(doc, warningsList, currentWarnings, layerStore, activeLayers)
-        paintLayers()
-        writePanel()
+        refreshLayers()
         options.onSelect?.(getState())
       })
       layersGroup.append(button)
@@ -331,10 +330,22 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
     select({ view: currentMap.tools.views?.[0]?.id ?? "all", component: null, machine: null, search: "" })
     origin?.focus()
   })
-  const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape" && (state.component !== null || state.machine !== null)) inspectorRefs.clearButton.click()
+  function refreshLayers(): void {
+    rebuildLayerButtons()
+    renderNotices(doc, warningsList, currentWarnings, layerStore, activeLayers)
+    paintLayers()
+    writePanel()
   }
-  doc.addEventListener("keydown", onKeyDown)
+  const layerTimeouts = createLayerTimeoutScheduler(layerStore, refreshLayers)
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || event.key !== "Escape") return
+    if (state.component === null && state.machine === null) return
+    const active = doc.activeElement
+    if (!active || !root.contains(active)) return
+    inspectorRefs.clearButton.click()
+  }
+  root.addEventListener("keydown", onKeyDown)
   if (typeof ResizeObserver !== "undefined") {
     resizeObserver = new ResizeObserver(() => redraw())
     resizeObserver.observe(toolsCanvas)
@@ -343,31 +354,25 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
 
   renderNotices(doc, warningsList, currentWarnings, layerStore, activeLayers)
   rebuildDom()
+  layerTimeouts.schedule()
 
   return {
     setLayer(snapshot: LayerSnapshot): void {
       const existed = layerStore.has(snapshot.id)
       applyLayerSnapshot(layerStore, snapshot)
       if (!existed && options.activeLayers === undefined) activeLayers.add(snapshot.id)
-      rebuildLayerButtons()
-      renderNotices(doc, warningsList, currentWarnings, layerStore, activeLayers)
-      paintLayers()
-      writePanel()
+      layerTimeouts.schedule()
+      refreshLayers()
     },
     removeLayer(layerId: string): void {
       layerStore.delete(layerId)
       activeLayers.delete(layerId)
-      rebuildLayerButtons()
-      renderNotices(doc, warningsList, currentWarnings, layerStore, activeLayers)
-      paintLayers()
-      writePanel()
+      refreshLayers()
+      layerTimeouts.schedule()
     },
     setActiveLayers(layerIds: readonly string[]): void {
       activeLayers = new Set(layerIds)
-      rebuildLayerButtons()
-      renderNotices(doc, warningsList, currentWarnings, layerStore, activeLayers)
-      paintLayers()
-      writePanel()
+      refreshLayers()
     },
     updateMap(nextMap: MapDocument, warnings?: readonly MapWarning[]): void {
       const prepared = prepareMapForRender(nextMap)
@@ -381,8 +386,9 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
     getState,
     getWarnings: () => currentWarnings,
     destroy(): void {
+      layerTimeouts.destroy()
       resizeObserver?.disconnect()
-      doc.removeEventListener("keydown", onKeyDown)
+      root.removeEventListener("keydown", onKeyDown)
       container.replaceChildren()
     },
   }

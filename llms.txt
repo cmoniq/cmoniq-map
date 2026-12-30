@@ -1,0 +1,17 @@
+<!-- generated: public-kit.llms-header -->
+# cmoniq-map (@cmoniq/cmoniq-map)
+
+> Provides the strict public interface format, allowlisted Cmoniq tool connections, and Ligne Claire layered renderer with zero runtime I/O or network calls.
+
+Layered interface map format, public Cmoniq tool connections, and renderer.
+
+## Entry points
+- [README](README.md): Install, usage, and TypeScript API.
+<!-- /generated -->
+
+## TypeScript API
+- `CMONIQ_TOOL_IDS`, `NEUTRAL_PART_IDS`, `PUBLIC_PART_IDS`, `PUBLIC_INTERFACE_TYPES`, `PUBLIC_INTERFACES`, `PUBLIC_PARTS`, `PUBLIC_ZONES`, `PUBLIC_GROUPS`, `PUBLIC_MAP_SIZE`, `PUBLIC_TYPE_LABELS`, `TOPOLOGY_TYPE_LABELS`, `createPublicMap`: Fixed public part/type allowlists, public Cmoniq tool connections, and compact public-only `MapDocument` builder.
+- `validatePublicInterface`, `validatePublicInterfaces`, `assertValidPublicInterfaces`, `ALLOWED_PUBLIC_INTERFACE_FIELDS`: Strict fail-closed validators accepting only `{ from, to, type }` from the fixed allowlists with zero extra fields or duplicates.
+- `mergeMaps`, `filterVisibleMap`, `prepareMapForRender`, `placeUnpositionedParts`: Compose public map and host-supplied private overlays, filter to installed Cmoniq tools plus neutral/private parts, deterministically place unpositioned parts, and skip unknown connection types with visible `MapWarning` notices.
+- `createLayerStore`, `beginLayerLoad`, `applyLayerSnapshot`, `markLayerUnavailable`, `expireTimedOutLayers`, `collectPartLayerEntries`, `findWorstLayerState`, `listLoadingLayers`, `listUnavailableLayers`, `DEFAULT_LAYER_TIMEOUT_MS`, `DEFAULT_LAYER_POLL_SECONDS`, `LAYER_STATE_META`, `LAYER_STATE_ORDER`: Pure runtime layer state machine with timeout expiration, stale-badge clearing, and `MapPart.project` matching.
+- `mountMap`, `computeToolRoutes`, `computeMachineRoutes`, `computeNumberPositions`, `LINE_ICONS`, `getLineIconPath`: Zero-I/O Ligne Claire interactive SVG map renderer (`@cmoniq/cmoniq-map/styles.css`) with tools/machines levels, layer badges, side inspector panel, scoped `Escape` handling, automatic layer timeout timers, and generic fallback stroke icons.

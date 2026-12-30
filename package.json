@@ -1,7 +1,7 @@
 {
   "name": "@cmoniq/cmoniq-map",
-  "version": "0.1.0",
-  "description": "Shared interface map format, Cmoniq tool connections, strict public-list validator, and layered renderer",
+  "version": "0.1.1",
+  "description": "Layered interface map format, public Cmoniq tool connections, and renderer",
   "keywords": [
     "cmoniq",
     "ai-coding-agents",
@@ -34,6 +34,7 @@
     "design-system/cmoniq-map.css",
     "LICENSE",
     "README.md",
+    "llms.txt",
     "CHANGELOG.md"
   ],
   "scripts": {

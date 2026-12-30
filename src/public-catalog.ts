@@ -125,7 +125,7 @@ export const PUBLIC_PARTS: readonly MapPart[] = Object.freeze([
 ])
 
 /**
- * The 65 public connections between Cmoniq tools and the five neutral parts.
+ * The 72 public connections between Cmoniq tools and the five neutral parts.
  * Every entry contains strictly `from`, `to`, and `type`.
  */
 export const PUBLIC_INTERFACES: readonly PublicInterface[] = Object.freeze([
@@ -138,6 +138,8 @@ export const PUBLIC_INTERFACES: readonly PublicInterface[] = Object.freeze([
   Object.freeze({ from: "agents", to: "squirrelevant", type: "http" }),
   Object.freeze({ from: "registry", to: "ide-adapter", type: "file" }),
   Object.freeze({ from: "registry", to: "wotter", type: "file" }),
+  Object.freeze({ from: "registry", to: "tracehound", type: "file" }),
+  Object.freeze({ from: "wotter", to: "registry", type: "file" }),
   Object.freeze({ from: "ide-adapter", to: "rizzstructions", type: "hook" }),
   Object.freeze({ from: "ide-adapter", to: "rattorney", type: "hook" }),
   Object.freeze({ from: "ide-adapter", to: "squirrelevant", type: "hook" }),
@@ -158,19 +160,24 @@ export const PUBLIC_INTERFACES: readonly PublicInterface[] = Object.freeze([
   Object.freeze({ from: "quotapus", to: "logs", type: "file" }),
   Object.freeze({ from: "rizzstructions", to: "squirrelevant", type: "http" }),
   Object.freeze({ from: "reqoncile", to: "squirrelevant", type: "http" }),
+  Object.freeze({ from: "reqoncile", to: "quotapus", type: "http" }),
   Object.freeze({ from: "reqflect", to: "reqcoon", type: "cli" }),
   Object.freeze({ from: "reqoncile", to: "reqcoon", type: "cli" }),
   Object.freeze({ from: "taskybara", to: "rattorney", type: "cli" }),
   Object.freeze({ from: "taskybara", to: "agents", type: "cli" }),
   Object.freeze({ from: "wotter", to: "ide-adapter", type: "file" }),
   Object.freeze({ from: "wotter", to: "rattorney", type: "cli" }),
+  Object.freeze({ from: "wotter", to: "reqcoon", type: "cli" }),
+  Object.freeze({ from: "wotter", to: "rizzstructions", type: "cli" }),
   Object.freeze({ from: "wotter", to: "rizzler", type: "cli" }),
+  Object.freeze({ from: "reqcoon", to: "rattorney", type: "http" }),
   Object.freeze({ from: "reqcoon", to: "reqflect", type: "cli" }),
   Object.freeze({ from: "reqoncile", to: "rattorney", type: "cli" }),
   Object.freeze({ from: "taskybara", to: "reqoncile", type: "cli" }),
   Object.freeze({ from: "taskybara", to: "quotapus", type: "cli" }),
   Object.freeze({ from: "taskybara", to: "wotter", type: "cli" }),
   Object.freeze({ from: "converseal", to: "agents", type: "cli" }),
+  Object.freeze({ from: "benchhound", to: "reqcoon", type: "cli" }),
   Object.freeze({ from: "benchhound", to: "providers", type: "http" }),
   Object.freeze({ from: "tracehound", to: "rattorney", type: "cli" }),
   Object.freeze({ from: "tracehound", to: "squirrelevant", type: "cli" }),
@@ -196,7 +203,7 @@ export const PUBLIC_INTERFACES: readonly PublicInterface[] = Object.freeze([
   Object.freeze({ from: "logs", to: "tracehound", type: "file" }),
 ])
 
-/** Build a fresh public-only `MapDocument` containing the public parts and all 65 public connections. */
+/** Build a fresh public-only `MapDocument` containing the public parts and all 72 public connections. */
 export function createPublicMap(): MapDocument {
   return {
     version: 1,

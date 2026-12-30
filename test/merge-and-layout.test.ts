@@ -110,10 +110,10 @@ test("filterVisibleMap keeps only installed Cmoniq tools plus neutral and non-Cm
   assert.equal(onlyA.tools.interfaces[0].from, "a")
   assert.equal(onlyA.tools.interfaces[0].to, "c")
 
-  // Public map with only wotter and rattorney installed shows the 2 tools + 5 neutrals and 9 connections.
+  // Public map with only wotter and rattorney installed shows the 2 tools + 5 neutrals and 10 connections.
   const publicSub = filterVisibleMap(createPublicMap(), ["wotter", "rattorney"])
   assert.equal(publicSub.tools.components.length, 7)
-  assert.equal(publicSub.tools.interfaces.length, 9)
+  assert.equal(publicSub.tools.interfaces.length, 10)
 })
 
 test("prepareMapForRender skips unknown connection types and reports a clear warning instead of failing", () => {

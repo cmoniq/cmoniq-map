@@ -221,10 +221,11 @@ export function buildToolsCanvas(
       frame.style.setProperty("--h", String(h))
       section.append(frame)
       for (const group of groups.filter((g) => g.zone === zone.id)) {
+        const groupParts = map.tools.components.filter((c) => c.zone === zone.id && c.group === group.id)
+        if (groupParts.length === 0) continue
         const heading = createEl(doc, "h3", { class: "lc-map-group-name", text: group.name })
         heading.style.setProperty("--x", String(x))
         heading.style.setProperty("--y", String(group.y))
-        const groupParts = map.tools.components.filter((c) => c.zone === zone.id && c.group === group.id)
         groupParts.forEach((p) => renderedIds.add(p.id))
         section.append(heading, createEl(doc, "ul", {}, groupParts.map(buildNode)))
       }
