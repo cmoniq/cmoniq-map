@@ -1,9 +1,19 @@
 export type {
+  CheckedConnection,
   CmoniqToolId,
+  ConnectionData,
+  ConnectionFile,
+  ConnectionLayerEntry,
+  ConnectionMap,
+  ConnectionPlace,
+  ConnectionResult,
+  ConnectionValue,
   GridFrame,
   GridPoint,
   LayerDetail,
   LayerEntry,
+  LayerLens,
+  LayerLensEdge,
   LayerSnapshot,
   LayerState,
   LayerStatus,
@@ -14,16 +24,23 @@ export type {
   MapLevelId,
   MapLibraryInfo,
   MapOverlay,
+  MapOverlayPart,
   MapPart,
   MapScope,
   MapSelectionState,
+  MapSetting,
+  MapSettingPlace,
+  MapSettingValue,
   MapView,
   MapWarning,
   MapZone,
   NeutralPartId,
+  PlacedConnection,
   PublicInterface,
   PublicInterfaceType,
+  PublicInterfaceViewId,
   PublicPartId,
+  PublicViewId,
   RenderMapOptions,
   ToolsLevel,
   TopologyLevel,
@@ -39,11 +56,15 @@ export {
   NEUTRAL_PART_IDS,
   PUBLIC_GROUPS,
   PUBLIC_INTERFACE_TYPES,
+  PUBLIC_INTERFACE_VIEW_IDS,
   PUBLIC_INTERFACES,
+  PUBLIC_LIBRARIES,
   PUBLIC_MAP_SIZE,
   PUBLIC_PART_IDS,
   PUBLIC_PARTS,
   PUBLIC_TYPE_LABELS,
+  PUBLIC_VIEW_IDS,
+  PUBLIC_VIEWS,
   PUBLIC_ZONES,
   TOPOLOGY_TYPE_LABELS,
 } from "./public-catalog.js"
@@ -58,11 +79,35 @@ export {
   type PublicValidationResult,
 } from "./validate-public.js"
 
+export {
+  checkConnections,
+  isDeclarationProvenConnection,
+  resolveConnectionMap,
+  resolveInstalledParts,
+  withoutProSuffix,
+} from "./check-connections.js"
+
+export {
+  formatAddress,
+  isSameValue,
+  parseAddress,
+  type ConnectionAddress,
+} from "./connection-addresses.js"
+
+export {
+  DOCTOR_TOOL_IDS,
+  formatDoctorConnectionLines,
+  inspectDoctorConnections,
+  selectDoctorConnections,
+  type DoctorConnectionsReport,
+} from "./doctor-connections.js"
+
 export { DEFAULT_LINE_ICON, getLineIconPath, LINE_ICONS } from "./icons.js"
 
 export {
   applyLayerSnapshot,
   beginLayerLoad,
+  collectConnectionLayerEntries,
   collectPartLayerEntries,
   createLayerStore,
   DEFAULT_LAYER_POLL_SECONDS,
@@ -77,6 +122,18 @@ export {
   markLayerUnavailable,
   type PartLayerRecord,
 } from "./layers.js"
+
+export {
+  cloneLayerLens,
+  collectActiveLayerLenses,
+  collectLensEdgeStep,
+  collectLensPartIds,
+  isEdgeInLens,
+  layerOwnsLens,
+  matchesLensEdge,
+  orderEdgesForLens,
+  type ActiveLayerLens,
+} from "./lens.js"
 
 export {
   MIN_COLUMN_GAP,

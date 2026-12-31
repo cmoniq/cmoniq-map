@@ -2,6 +2,32 @@
 
 All notable changes to `@cmoniq/cmoniq-map` are documented here.
 
+## 0.2.0 - 2026-12-31
+
+### added
+
+- add portable public views and generic edge-lens focus (SRQ-MAP-005, SRQ-MAP-006, SRQ-REQ-097)
+- answer from the shared map in rizzstructions, reqcoon, and tracehound (SRQ-RIZ-108, SRQ-REQ-007, SRQ-REQ-096, SRQ-TRH-018)
+- add recommendations, registry health checks, 92 personal proofs, wotter map check, doctor results, and refusing connections gate (SRQ-MAP-001, SRQ-MAP-002, SRQ-MAP-003, SRQ-MAP-004, SRQ-WOT-007, SRQ-WOT-019, SRQ-WOT-020, SRQ-WOT-021, SRQ-HRN-144, SRQ-HRN-146, SRQ-HRN-147, SRQ-HRN-148)
+
+### changed
+
+- regenerate tool-previews manifest for updated cmoniq-map.css (SRQ-MAP-006)
+
+### fixed
+
+- update expected public interface count in private map test to 100 (SRQ-REQ-081)
+- accept map-registered deps in workspace check, refresh previews and tracehound glance block, and sanitize test fixtures (SRQ-REQ-007, SRQ-REQ-096, SRQ-RIZ-108, SRQ-TRH-018, SRQ-HRN-116)
+- clear public leak scan findings in cmoniq-map source, tests, and verification cell (SRQ-MAP-002, SRQ-HRN-116)
+- write the field secret of the map format so that the leak scan passes (SRQ-HRN-116, SRQ-MAP-003)
+
+### Documentation
+
+- document public views, edge-lens API, and lc-map-lenses registry (SRQ-MAP-005, SRQ-MAP-006)
+- update shared map concept and tracehound docs for step 7 (SRQ-RIZ-108, SRQ-REQ-007, SRQ-REQ-096, SRQ-TRH-018)
+- quote secret property name in cmoniq-map README (SRQ-HRN-116)
+- update shared map concept, hook README, cmoniq-map README, and wotter reference for step 6 (SRQ-MAP-001, SRQ-WOT-007, SRQ-WOT-019, SRQ-WOT-020, SRQ-WOT-021, SRQ-HRN-144, SRQ-HRN-146, SRQ-HRN-147, SRQ-HRN-148)
+
 ## 0.1.1 - 2026-12-29
 
 ### Fixed

@@ -1,3 +1,16 @@
+import type { LayerLens, LayerSnapshot } from "./layer-types.js"
+
+export type {
+  ConnectionLayerEntry,
+  LayerDetail,
+  LayerEntry,
+  LayerLens,
+  LayerLensEdge,
+  LayerSnapshot,
+  LayerState,
+  LayerStatus,
+} from "./layer-types.js"
+
 /** Allowed Cmoniq tool and library identifiers in the fixed public allowlist. */
 export type CmoniqToolId =
   | "benchhound"
@@ -29,14 +42,22 @@ export type PublicPartId = CmoniqToolId | NeutralPartId
 /** The seven connection types of the tools-level interface map. */
 export type PublicInterfaceType = "hook" | "mcp" | "http" | "cli" | "file" | "git" | "net"
 
+/** Fixed allowlist of public tools-level view identifiers (`"all"` is the default Overview). */
+export type PublicViewId = "all" | "turn" | "requirements" | "batch" | "ops" | "checks" | "logs"
+
+/** Public view identifiers permitted on individual `PUBLIC_INTERFACES` entries (excludes `"all"`). */
+export type PublicInterfaceViewId = Exclude<PublicViewId, "all">
+
 /** The seven connection types of the optional machines/topology level. */
 export type TopologyLinkType = "vpn" | "http" | "git" | "ssh" | "net" | "dns" | "file"
 
-/** Strict public interface record: only `from`, `to`, and `type` are allowed. */
+/** Strict public interface record: `from`, `to`, `type`, optional recommended `settings`, and optional public `views`. */
 export interface PublicInterface {
   readonly from: PublicPartId
   readonly to: PublicPartId
   readonly type: PublicInterfaceType
+  readonly settings?: readonly MapSetting[]
+  readonly views?: readonly PublicInterfaceViewId[]
 }
 
 /** Origin scope used to tint nodes, boxes, and legend swatches. */
@@ -81,6 +102,24 @@ export interface MapPart {
   readonly health?: readonly string[]
 }
 
+/** A single value of a setting. */
+export type MapSettingValue = string | number | boolean
+
+/** Where a setting stands: a key in a settings file, or an environment variable. */
+export type MapSettingPlace =
+  | { readonly file: string; readonly key: readonly string[]; readonly env?: undefined }
+  | { readonly env: string; readonly file?: undefined; readonly key?: undefined }
+
+/**
+ * A setting that a connection needs. In the public map the value is the recommended one, in the
+ * personal extension the actual one. A secret has no value.
+ */
+export type MapSetting = MapSettingPlace &
+  (
+    | { readonly value: MapSettingValue; readonly secret?: undefined }
+    | { readonly "secret": true; readonly value?: undefined }
+  )
+
 /** Connection between two parts on the tools level (public entries carry only `from`, `to`, `type`). */
 export interface MapConnection {
   readonly from: string
@@ -88,7 +127,11 @@ export interface MapConnection {
   readonly type: string
   readonly at?: string
   readonly what?: string
-  readonly src?: string
+  /** The files that prove the connection, as `<root>:<path>`. A text is a note for readers and is not checked. */
+  readonly src?: string | readonly string[]
+  /** A text that one file in `src` contains. */
+  readonly proof?: string
+  readonly settings?: readonly MapSetting[]
   readonly views?: readonly string[]
   readonly listOnly?: boolean
 }
@@ -101,9 +144,9 @@ export interface MapView {
   readonly without?: readonly string[]
 }
 
-/** Optional library note displayed below a full map. */
+/** A shared library with the tools that use it at runtime. */
 export interface MapLibraryInfo {
-  readonly what: string
+  readonly what?: string
   readonly usedBy: readonly string[]
 }
 
@@ -172,8 +215,13 @@ export interface MapDocument {
   readonly topology?: TopologyLevel
 }
 
+/** Part of an overlay. Without a name the id is shown, without a scope a new part is personal. */
+export type MapOverlayPart = Omit<MapPart, "name" | "scope"> & Partial<Pick<MapPart, "name" | "scope">>
+
 /** Partial private or user overlay merged on top of the public base map. */
 export interface MapOverlay {
+  /** The folders that `src` names, by their name. */
+  readonly roots?: Readonly<Record<string, string>>
   readonly readOn?: string
   readonly docsBase?: string
   readonly tools?: {
@@ -182,7 +230,7 @@ export interface MapOverlay {
     readonly groups?: readonly MapGroup[]
     readonly types?: Readonly<Record<string, string>>
     readonly views?: readonly MapView[]
-    readonly components?: readonly MapPart[]
+    readonly components?: readonly MapOverlayPart[]
     readonly interfaces?: readonly MapConnection[]
     readonly partOverrides?: Readonly<Record<string, Partial<Omit<MapPart, "id">>>>
     readonly libraries?: Readonly<Record<string, MapLibraryInfo>>
@@ -190,39 +238,77 @@ export interface MapOverlay {
   readonly topology?: TopologyLevel
 }
 
-/** Severity state of a single part within a runtime layer. */
-export type LayerState = "ok" | "attention" | "failed"
+/** The answer to one request for a file: its text, or why there is none. */
+export type ConnectionFile =
+  | { readonly state: "read"; readonly text: string }
+  | { readonly state: "missing" }
+  | { readonly state: "folder-missing" }
+  | { readonly state: "unreadable" }
 
-/** Lifecycle status of an entire runtime layer (never blocks initial map draw). */
-export type LayerStatus = "loading" | "ready" | "unavailable"
-
-/** Optional detail item displayed only in the side panel (e.g. outdated requirement check). */
-export interface LayerDetail {
-  readonly label: string
-  readonly text: string
-  readonly state?: LayerState
-  readonly link?: string
+/**
+ * What the caller knows about the machine. This library opens no file and no network connection:
+ * `readConnectionData` of `@cmoniq/cmoniq-config` returns an object of this form.
+ */
+export interface ConnectionData {
+  readonly installedTools: readonly string[]
+  readonly machineAddresses: readonly string[]
+  readonly env: Readonly<Record<string, string | undefined>>
+  /** The personal extension. `map` has the form of `MapOverlay`, or is `null` when it is not loaded. */
+  readonly extension: {
+    readonly state: string
+    readonly map: Readonly<Record<string, unknown>> | null
+    readonly reason?: string
+  }
+  /** Read a file below `folder`, or below the config root of the user when there is no `folder`. */
+  readonly readFile: (path: string, folder?: string) => ConnectionFile
 }
 
-/** Runtime layer entry for one part (never stored in a static map library). */
-export interface LayerEntry {
-  readonly part: string
-  readonly state: LayerState
-  readonly text: string
-  readonly link?: string
-  readonly details?: readonly LayerDetail[]
+/** Where the other end of a connection is, seen from this machine. */
+export type ConnectionPlace = "here" | "elsewhere" | "not-installed"
+
+/** A connection of the map with its place on this machine. */
+export interface PlacedConnection extends MapConnection {
+  readonly place: ConnectionPlace
+  /** Set when the public map recommends the connection and its settings are not in effect here. */
+  readonly recommended?: true
 }
 
-/** Complete snapshot of one runtime layer pushed by a host tool. */
-export interface LayerSnapshot {
-  readonly id: string
-  readonly name: string
-  readonly status: LayerStatus
-  readonly checkedAt?: string
-  readonly startedAtMs?: number
-  readonly timeoutMs?: number
+/** Every connection and every library of the public map and of the personal extension. */
+export interface ConnectionMap {
+  readonly connections: readonly PlacedConnection[]
+  readonly libraries: Readonly<Record<string, MapLibraryInfo>>
+}
+
+/** The result of the check of one connection. */
+export type ConnectionResult =
+  | "wrong"
+  | "elsewhere"
+  | "not-checkable"
+  | "not-installed"
+  | "unproven"
+  | "differs"
+  | "proposed"
+  | "proven"
+
+/** The recommended and the actual value of one setting. `actual` is `null` when nothing is set. */
+export interface ConnectionValue {
+  readonly setting: string
+  readonly recommended: MapSettingValue
+  readonly actual: MapSettingValue | null
+}
+
+/** One connection with the result of its check, and what the user can do about it. */
+export interface CheckedConnection {
+  readonly from: string
+  readonly to: string
+  readonly type: string
+  readonly result: ConnectionResult
+  /** The address of the other machine, for `elsewhere`. */
+  readonly address?: string
+  /** For `differs` and `proposed`. A secret never stands here. */
+  readonly values?: readonly ConnectionValue[]
   readonly reason?: string
-  readonly entries: readonly LayerEntry[]
+  readonly wayOut?: string
 }
 
 /** Structured warning emitted when preparing or rendering a map (e.g. skipped unknown types). */
@@ -243,6 +329,7 @@ export interface MapSelectionState {
   readonly view: string
   readonly component: string | null
   readonly machine: string | null
+  readonly lens: LayerLens | null
   readonly search: string
   readonly allNames: boolean
   readonly activeLayers: readonly string[]

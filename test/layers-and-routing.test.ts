@@ -4,6 +4,7 @@ import {
   applyLayerSnapshot,
   beginLayerLoad,
   CLEARANCE_PX,
+  collectConnectionLayerEntries,
   collectPartLayerEntries,
   computeMachineRoutes,
   computeNumberPositions,
@@ -107,6 +108,31 @@ test("collectPartLayerEntries matches MapPart.project without duplicating when i
   const primaryEntries = collectPartLayerEntries(store, active, { id: "proj-a", project: "proj-a" })
   assert.equal(primaryEntries.length, 1)
   assert.equal(primaryEntries[0].entry.part, "proj-a")
+})
+
+test("collectConnectionLayerEntries returns only the entries of the same direction and type in active, ready layers", () => {
+  const connection = { from: "a", to: "b", type: "http" }
+  const entries = [
+    { ...connection, state: "failed", text: "Address differs" },
+    { from: "b", to: "a", type: "http", state: "ok", text: "Other direction" },
+    { ...connection, type: "file", state: "ok", text: "Other type" },
+  ] as const
+  const store = createLayerStore([
+    { id: "wiring", name: "Wiring", status: "ready", entries: [], connections: entries },
+    { id: "off", name: "Switched off", status: "ready", entries: [], connections: entries },
+    { id: "parts", name: "Only parts", status: "ready", entries: [] },
+  ])
+  const active = new Set(["wiring", "parts"])
+
+  assert.deepEqual(collectConnectionLayerEntries(store, active, connection), [
+    { layerName: "Wiring", entry: entries[0] },
+  ])
+
+  // A layer that is loading again or not available keeps no mark of an earlier answer.
+  beginLayerLoad(store, { id: "wiring", name: "Wiring", startedAtMs: 1_000 })
+  assert.deepEqual(collectConnectionLayerEntries(store, active, connection), [])
+  applyLayerSnapshot(store, { id: "wiring", name: "Wiring", status: "unavailable", entries: [], connections: entries })
+  assert.deepEqual(store.get("wiring")?.connections, [])
 })
 
 test("computeToolRoutes routes direct, bidirectional, and obstructed edges between a, b, c", () => {

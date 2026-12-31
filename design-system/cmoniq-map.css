@@ -32,7 +32,8 @@
 
 .lc-map-levels,
 .lc-map-views,
-.lc-map-layers {
+.lc-map-layers,
+.lc-map-lenses {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -45,6 +46,10 @@
 .lc-map-views [aria-pressed="true"]:hover,
 .lc-map-layers [aria-pressed="true"],
 .lc-map-layers [aria-pressed="true"]:hover,
+.lc-map-lenses [aria-pressed="true"],
+.lc-map-lenses [aria-pressed="true"]:hover,
+.lc-map-panel-layers [aria-pressed="true"],
+.lc-map-panel-layers [aria-pressed="true"]:hover,
 .lc-map-names[aria-pressed="true"],
 .lc-map-names[aria-pressed="true"]:hover {
   background: var(--accent-primary);
@@ -639,6 +644,23 @@
   color: var(--text-primary);
 }
 
+.lc-map-number.is-ok {
+  background: linear-gradient(var(--status-aligned-bg), var(--status-aligned-bg)), var(--surface-raised);
+  color: var(--status-aligned);
+}
+
+.lc-map-number.is-attention {
+  border-radius: var(--radius-sm);
+  background: linear-gradient(var(--status-stale-bg), var(--status-stale-bg)), var(--surface-raised);
+  color: var(--status-stale);
+}
+
+.lc-map-number.is-failed {
+  border-radius: 0;
+  background: linear-gradient(var(--status-drifted-bg), var(--status-drifted-bg)), var(--surface-raised);
+  color: var(--status-drifted);
+}
+
 .lc-map-canvas.is-tools .lc-map-number {
   position: absolute;
   z-index: 3;
@@ -756,6 +778,13 @@
 
 .lc-map-row-what {
   color: var(--text-secondary);
+}
+
+.lc-map-row-mark {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 
 .lc-map-row-at {

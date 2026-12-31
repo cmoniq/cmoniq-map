@@ -9,6 +9,7 @@ import {
   prepareMapForRender,
   PRIVATE_ZONE_ID,
   PUBLIC_TYPE_LABELS,
+  PUBLIC_VIEW_IDS,
   type MapDocument,
 } from "../src/index.js"
 
@@ -90,6 +91,45 @@ test("mergeMaps enriches matching public connections without duplicating them", 
   assert.equal(merged.tools.interfaces[0].what, "Enriched")
 })
 
+test("createPublicMap exposes portable public views and mergeMaps merges overlay views additively", () => {
+  const pub = createPublicMap()
+  assert.deepEqual(
+    (pub.tools.views ?? []).map((view) => view.id),
+    PUBLIC_VIEW_IDS,
+  )
+
+  const base: MapDocument = {
+    ...makeSyntheticBase(),
+    tools: {
+      ...makeSyntheticBase().tools,
+      views: [
+        { id: "all", name: "Overview", without: ["logs"] },
+        { id: "turn", name: "Turn" },
+        { id: "logs", name: "Logs" },
+      ],
+      interfaces: [{ from: "a", to: "b", type: "http", views: ["turn"] }],
+    },
+  }
+
+  const merged = mergeMaps(base, {
+    tools: {
+      views: [
+        { id: "all", name: "Overview", note: "Custom overview", without: ["checks", "logs"] },
+        { id: "custom", name: "Custom view" },
+      ],
+      interfaces: [{ from: "a", to: "b", type: "http", what: "Enriched", views: ["turn", "custom"] }],
+    },
+  })
+
+  assert.deepEqual(
+    (merged.tools.views ?? []).map((view) => view.id),
+    ["all", "turn", "logs", "custom"],
+  )
+  assert.deepEqual(merged.tools.views?.[0]?.without, ["checks", "logs"])
+  assert.equal(merged.tools.views?.[0]?.note, "Custom overview")
+  assert.deepEqual(merged.tools.interfaces[0]?.views, ["turn", "custom"])
+})
+
 test("filterVisibleMap keeps only installed Cmoniq tools plus neutral and non-Cmoniq parts", () => {
   const base = makeSyntheticBase()
   const withPrivate = mergeMaps(base, {
@@ -110,10 +150,10 @@ test("filterVisibleMap keeps only installed Cmoniq tools plus neutral and non-Cm
   assert.equal(onlyA.tools.interfaces[0].from, "a")
   assert.equal(onlyA.tools.interfaces[0].to, "c")
 
-  // Public map with only wotter and rattorney installed shows the 2 tools + 5 neutrals and 10 connections.
+  // Public map with only wotter and rattorney installed shows the 2 tools + 5 neutrals and 12 connections.
   const publicSub = filterVisibleMap(createPublicMap(), ["wotter", "rattorney"])
   assert.equal(publicSub.tools.components.length, 7)
-  assert.equal(publicSub.tools.interfaces.length, 10)
+  assert.equal(publicSub.tools.interfaces.length, 12)
 })
 
 test("prepareMapForRender skips unknown connection types and reports a clear warning instead of failing", () => {

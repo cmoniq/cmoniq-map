@@ -1,13 +1,16 @@
 import { createEl, createSvg, createTypeSample } from "./dom-elements.js"
 import {
+  collectConnectionLayerEntries,
   collectPartLayerEntries,
   LAYER_STATE_META,
   listLoadingLayers,
   listUnavailableLayers,
   type PartLayerRecord,
 } from "./layers.js"
+import { collectLensEdgeStep, collectLensPartIds, orderEdgesForLens } from "./lens.js"
 import { getMachineMembers } from "./render-canvas.js"
 import type {
+  LayerLens,
   LayerSnapshot,
   MapConnection,
   MapDocument,
@@ -40,6 +43,7 @@ export interface InspectorInput {
   readonly view: string
   readonly component: string | null
   readonly machine: string | null
+  readonly lens: LayerLens | null
   readonly search: string
   readonly filtered: boolean
   readonly shownEdges: readonly (MapConnection | TopologyLink)[]
@@ -49,6 +53,7 @@ export interface InspectorInput {
   readonly activeLayers: ReadonlySet<string>
   readonly resolveDocs: RenderMapOptions["resolveDocs"]
   readonly onHover: (edge: MapConnection | TopologyLink | null) => void
+  readonly onToggleLens: (lens: LayerLens, layerId?: string) => void
 }
 
 /** Render unknown-type warnings, unavailable-layer banners, and loading-layer indicators. */
@@ -105,8 +110,23 @@ interface InspectorLayerItem {
 }
 
 function collectInspectorLayerItems(input: InspectorInput, chosenTool: MapPart | null, chosenMachine: TopologyNode | null): readonly InspectorLayerItem[] {
-  const { level, component, map, toolById, layerStore, activeLayers } = input
-  if (component === null) return []
+  const { level, component, lens, map, shownEdges, toolById, layerStore, activeLayers } = input
+  if (component === null) {
+    if (level !== "tools" || lens === null) return []
+    const items: InspectorLayerItem[] = []
+    const seen = new Set<string>()
+    for (const partId of collectLensPartIds(lens, shownEdges as readonly MapConnection[])) {
+      const member = toolById.get(partId)
+      const memberLabel = member?.name ?? partId
+      for (const record of collectPartLayerEntries(layerStore, activeLayers, member ?? partId)) {
+        const key = `${record.layerId}\0${partId}\0${record.entry.part}\0${record.entry.state}\0${record.entry.text}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        items.push({ record, memberLabel })
+      }
+    }
+    return items
+  }
   if (level === "tools") {
     return collectPartLayerEntries(layerStore, activeLayers, chosenTool ?? component).map((record) => ({ record }))
   }
@@ -135,7 +155,7 @@ function collectInspectorLayerItems(input: InspectorInput, chosenTool: MapPart |
 
 /** Render the side inspector panel with title, layer breakdown, and numbered connections. */
 export function renderInspectorPanel(input: InspectorInput): void {
-  const { doc, refs, map, level, view, component, machine, search, filtered, shownEdges, toolById, machineById } = input
+  const { doc, refs, map, level, view, component, machine, lens, search, filtered, shownEdges, toolById, machineById } = input
   const chosenTool = level === "tools" && component ? toolById.get(component) ?? null : null
   const chosenMachine =
     level === "machines" && component
@@ -144,16 +164,26 @@ export function renderInspectorPanel(input: InspectorInput): void {
         ? machineById.get(machine) ?? null
         : null
   const chosen = level === "tools" ? chosenTool : chosenMachine
+  const activeLens = level === "tools" ? lens : null
   const activeView = level === "tools" ? map.tools.views?.find((v) => v.id === view) : undefined
   const unit = level === "tools" ? "connection" : "link"
+  const displayedEdges =
+    activeLens !== null
+      ? orderEdgesForLens(activeLens, shownEdges as readonly MapConnection[])
+      : shownEdges
 
   refs.title.textContent =
-    machine && chosenMachine
-      ? `Tools on ${chosenMachine.name}`
-      : chosen?.name ?? activeView?.name ?? (level === "tools" ? "Tools and services" : "Machines and platforms")
-  refs.note.textContent = chosen?.what ?? activeView?.note ?? ""
+    activeLens !== null && component === null
+      ? activeLens.title
+      : machine && chosenMachine
+        ? `Tools on ${chosenMachine.name}`
+        : chosen?.name ?? activeView?.name ?? (level === "tools" ? "Tools and services" : "Machines and platforms")
+  refs.note.textContent =
+    activeLens !== null && component === null
+      ? (activeLens.note ?? "")
+      : (chosen?.what ?? activeView?.note ?? "")
 
-  const facts = [`${shownEdges.length} ${unit}${shownEdges.length === 1 ? "" : "s"}`]
+  const facts = [`${displayedEdges.length} ${unit}${displayedEdges.length === 1 ? "" : "s"}`]
   if (chosen?.at) facts.push(chosen.at)
   refs.facts.replaceChildren(facts.join(", "))
   if (chosen?.docs) {
@@ -163,7 +193,7 @@ export function renderInspectorPanel(input: InspectorInput): void {
 
   const activeItems = collectInspectorLayerItems(input, chosenTool, chosenMachine)
   const unavailable = listUnavailableLayers(input.layerStore, input.activeLayers)
-  const showLayerBox = component !== null && (activeItems.length > 0 || unavailable.length > 0)
+  const showLayerBox = (component !== null || activeLens !== null) && (activeItems.length > 0 || unavailable.length > 0)
   refs.layersDetails.hidden = !showLayerBox
   if (showLayerBox) {
     const hasIssue = activeItems.some((item) => item.record.entry.state !== "ok") || unavailable.length > 0
@@ -189,6 +219,19 @@ export function renderInspectorPanel(input: InspectorInput): void {
           createEl(doc, "strong", { text: detail.label }),
           createEl(doc, "span", { text: ` — ${detail.text}` }),
         ])
+        if (detail.lens) {
+          const detailLens = detail.lens
+          const pressed = activeLens?.id === detailLens.id
+          const focusBtn = createEl(doc, "button", {
+            type: "button",
+            class: "lc-button lc-button-small",
+            "data-lens": detailLens.id,
+            "aria-pressed": String(pressed),
+            text: pressed ? "Focused" : "Focus",
+          })
+          focusBtn.addEventListener("click", () => input.onToggleLens(detailLens, record.layerId))
+          detailBlock.append(" ", focusBtn)
+        }
         if (detail.link) detailBlock.append(" ", createOpenLink(doc, detail.link))
         rows.push(
           createEl(doc, "li", {}, [
@@ -215,7 +258,7 @@ export function renderInspectorPanel(input: InspectorInput): void {
       )
     }
     refs.layersList.replaceChildren(...rows)
-    refs.layersDetails.open = hasIssue
+    refs.layersDetails.open = hasIssue || activeLens !== null
   }
 
   const memberCount = level === "machines" && chosenMachine ? getMachineMembers(chosenMachine, map.tools.components).size : 0
@@ -224,20 +267,34 @@ export function renderInspectorPanel(input: InspectorInput): void {
 
   const types = level === "tools" ? map.tools.types : (map.topology?.types ?? {})
   refs.list.replaceChildren(
-    ...shownEdges.map((edge, index) => {
+    ...displayedEdges.map((edge, index) => {
       const fromName = (level === "tools" ? toolById.get(edge.from)?.name : machineById.get(edge.from)?.name) ?? edge.from
       const toName = (level === "tools" ? toolById.get(edge.to)?.name : machineById.get(edge.to)?.name) ?? edge.to
       const arrow = createSvg(doc, "svg", { viewBox: "0 0 16 16", role: "img", "aria-label": "to" }, [
         createSvg(doc, "path", { d: "M1 8h13M9 3l5 5-5 5" }),
       ])
+      const stepLabel =
+        activeLens !== null
+          ? (collectLensEdgeStep(activeLens, edge as MapConnection) ?? String(index + 1))
+          : String(index + 1)
       const rowChildren: HTMLElement[] = [
         createEl(doc, "p", { class: "lc-map-row-ends" }, [
-          ...(level === "tools" && filtered ? [createEl(doc, "span", { class: "lc-map-number", text: String(index + 1) })] : []),
+          ...(level === "tools" && filtered ? [createEl(doc, "span", { class: "lc-map-number", text: stepLabel })] : []),
           createEl(doc, "strong", { text: fromName }),
           arrow,
           createEl(doc, "strong", { text: toName }),
         ]),
       ]
+      const marks = level === "tools" ? collectConnectionLayerEntries(input.layerStore, input.activeLayers, edge) : []
+      for (const { layerName, entry } of marks) {
+        const { name, sign } = LAYER_STATE_META[entry.state]
+        rowChildren.push(
+          createEl(doc, "p", { class: "lc-map-row-mark" }, [
+            createEl(doc, "span", { class: `lc-map-badge is-${entry.state}`, role: "img", "aria-label": name, text: sign }),
+            createEl(doc, "span", { text: `${layerName} — ${entry.text}` }),
+          ]),
+        )
+      }
       if (edge.what) rowChildren.push(createEl(doc, "p", { class: "lc-map-row-what", text: edge.what }))
       const atNodes: (Node | string)[] = [createTypeSample(doc, edge.type), createEl(doc, "span", { text: types[edge.type] ?? edge.type })]
       if (edge.at) atNodes.push(createEl(doc, "code", { text: edge.at }))
@@ -246,7 +303,7 @@ export function renderInspectorPanel(input: InspectorInput): void {
         rowChildren.push(
           createEl(doc, "details", {}, [
             createEl(doc, "summary", { text: "Source" }),
-            ...edge.src.split(", ").map((s) => createEl(doc, "code", { text: s })),
+            ...(typeof edge.src === "string" ? edge.src.split(", ") : edge.src).map((s) => createEl(doc, "code", { text: s })),
           ]),
         )
       }
@@ -256,14 +313,18 @@ export function renderInspectorPanel(input: InspectorInput): void {
       return row
     }),
   )
-  if (shownEdges.length === 0) {
+  if (displayedEdges.length === 0) {
     refs.list.append(
       createEl(doc, "li", {
-        text: search ? "Nothing matches this search on this level." : "No connection is known for this part.",
+        text: search
+          ? "Nothing matches this search on this level."
+          : activeLens !== null
+            ? "No visible connection belongs to this focus lens."
+            : "No connection is known for this part.",
       }),
     )
   }
   refs.list.scrollTop = 0
   refs.clearButton.disabled = !filtered
-  refs.panel.classList.toggle("is-open", component !== null)
+  refs.panel.classList.toggle("is-open", component !== null || activeLens !== null)
 }

@@ -1,4 +1,13 @@
-import type { LayerEntry, LayerSnapshot, LayerState, MapPart } from "./types.js"
+import { cloneLayerLens } from "./lens.js"
+import type {
+  ConnectionLayerEntry,
+  LayerDetail,
+  LayerEntry,
+  LayerSnapshot,
+  LayerState,
+  MapConnection,
+  MapPart,
+} from "./types.js"
 
 /**
  * Default time budget (ms) for a single host layer request before it is marked unavailable.
@@ -31,6 +40,11 @@ export interface PartLayerRecord {
   readonly entry: LayerEntry
 }
 
+export interface ConnectionLayerRecord {
+  readonly layerName: string
+  readonly entry: ConnectionLayerEntry
+}
+
 /** Create an in-memory layer store populated with optional initial snapshots. */
 export function createLayerStore(initialLayers: readonly LayerSnapshot[] = []): Map<string, LayerSnapshot> {
   const store = new Map<string, LayerSnapshot>()
@@ -38,6 +52,20 @@ export function createLayerStore(initialLayers: readonly LayerSnapshot[] = []): 
     applyLayerSnapshot(store, snapshot)
   }
   return store
+}
+
+function cloneLayerDetail(detail: LayerDetail): LayerDetail {
+  return {
+    ...detail,
+    ...(detail.lens !== undefined ? { lens: cloneLayerLens(detail.lens) } : {}),
+  }
+}
+
+function cloneLayerEntry(entry: LayerEntry): LayerEntry {
+  return {
+    ...entry,
+    ...(entry.details !== undefined ? { details: entry.details.map(cloneLayerDetail) } : {}),
+  }
 }
 
 /**
@@ -60,14 +88,16 @@ export function beginLayerLoad(
     startedAtMs: options.startedAtMs,
     timeoutMs: options.timeoutMs ?? DEFAULT_LAYER_TIMEOUT_MS,
     entries: [],
+    connections: [],
+    lenses: [],
   }
   store.set(options.id, snapshot)
   return snapshot
 }
 
 /**
- * Record a layer snapshot. Any non-ready layer has its entries cleared so an unavailable
- * or loading layer can never paint healthy badges onto parts.
+ * Record a layer snapshot. Any non-ready layer has its entries, connections, and lenses cleared
+ * so an unavailable or loading layer can never paint healthy badges or stale focus lenses.
  */
 export function applyLayerSnapshot(store: Map<string, LayerSnapshot>, snapshot: LayerSnapshot): LayerSnapshot {
   const normalized: LayerSnapshot =
@@ -75,12 +105,16 @@ export function applyLayerSnapshot(store: Map<string, LayerSnapshot>, snapshot: 
       ? {
           ...snapshot,
           timeoutMs: snapshot.timeoutMs ?? DEFAULT_LAYER_TIMEOUT_MS,
-          entries: snapshot.entries.map((entry) => ({ ...entry })),
+          entries: snapshot.entries.map(cloneLayerEntry),
+          connections: (snapshot.connections ?? []).map((entry) => ({ ...entry })),
+          ...(snapshot.lenses !== undefined ? { lenses: snapshot.lenses.map(cloneLayerLens) } : {}),
         }
       : {
           ...snapshot,
           timeoutMs: snapshot.timeoutMs ?? DEFAULT_LAYER_TIMEOUT_MS,
           entries: [],
+          connections: [],
+          lenses: [],
         }
   store.set(normalized.id, normalized)
   return normalized
@@ -101,6 +135,8 @@ export function markLayerUnavailable(
     reason,
     timeoutMs: existing?.timeoutMs ?? DEFAULT_LAYER_TIMEOUT_MS,
     entries: [],
+    connections: [],
+    lenses: [],
   }
   store.set(id, snapshot)
   return snapshot
@@ -123,6 +159,8 @@ export function expireTimedOutLayers(store: Map<string, LayerSnapshot>, nowMs: n
         timeoutMs: limit,
         reason: `Timed out after ${limit} ms`,
         entries: [],
+        connections: [],
+        lenses: [],
       })
       expired.push(id)
     }
@@ -154,6 +192,23 @@ export function collectPartLayerEntries(
         seen.add(entry)
         records.push({ layerId, layerName: layer.name, entry })
       }
+    }
+  }
+  return records
+}
+
+/** Collect all ready layer entries for one connection across the active layer set. */
+export function collectConnectionLayerEntries(
+  store: ReadonlyMap<string, LayerSnapshot>,
+  activeLayerIds: ReadonlySet<string>,
+  connection: Pick<MapConnection, "from" | "to" | "type">,
+): readonly ConnectionLayerRecord[] {
+  const records: ConnectionLayerRecord[] = []
+  for (const [layerId, layer] of store) {
+    if (!activeLayerIds.has(layerId) || layer.status !== "ready") continue
+    for (const entry of layer.connections ?? []) {
+      const isSame = entry.from === connection.from && entry.to === connection.to && entry.type === connection.type
+      if (isSame) records.push({ layerName: layer.name, entry })
     }
   }
   return records

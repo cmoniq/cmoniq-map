@@ -1,6 +1,7 @@
-import { createEl, createTypeSample, placeElement } from "./dom-elements.js"
 import { createLayerTimeoutScheduler } from "./layer-timeouts.js"
 import { applyLayerSnapshot, createLayerStore } from "./layers.js"
+import { cloneLayerLens, layerOwnsLens } from "./lens.js"
+import { placeLineLabels } from "./line-labels.js"
 import { prepareMapForRender } from "./merge-maps.js"
 import {
   buildMachinesCanvas,
@@ -12,8 +13,17 @@ import {
 } from "./render-canvas.js"
 import { buildMapChrome, isEdgeVisible, paintLayerBadges } from "./render-chrome.js"
 import { renderInspectorPanel, renderNotices } from "./render-panel.js"
-import { computeNumberPositions, type PixelPoint, type ToolRoute } from "./route-lines.js"
+import {
+  paintMapSelection,
+  renderLayerButtons,
+  renderLensButtons,
+  renderLevelAndViewButtons,
+  syncMapControls,
+  type InteractiveMapState,
+} from "./render-state.js"
+import type { PixelPoint, ToolRoute } from "./route-lines.js"
 import type {
+  LayerLens,
   LayerSnapshot,
   MapConnection,
   MapController,
@@ -47,16 +57,18 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
   let activeLayers = new Set<string>(options.activeLayers ?? (options.initialLayers ?? []).map((layer) => layer.id))
   const defaultLevel: MapLevelId = options.initialLevel === "machines" && currentMap.topology !== undefined ? "machines" : "tools"
 
-  const state = {
-    level: defaultLevel as MapLevelId,
+  const state: InteractiveMapState = {
+    level: defaultLevel,
     view: currentMap.tools.views?.[0]?.id ?? "all",
-    component: null as string | null,
-    machine: null as string | null,
+    component: null,
+    machine: null,
+    lens: null,
     search: "",
-    hovered: null as MapConnection | TopologyLink | null,
-    peeked: null as string | null,
+    hovered: null,
+    peeked: null,
     allNames: false,
   }
+  let lensOwnerLayerId: string | null = null
 
   let toolBoxes = new Map<string, HTMLButtonElement>()
   let machineBoxes = new Map<string, HTMLButtonElement>()
@@ -73,6 +85,7 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
     levelsGroup,
     viewsGroup,
     layersGroup,
+    lensesGroup,
     namesButton,
     searchInput,
     warningsList,
@@ -85,7 +98,12 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
 
   const isFiltered = (): boolean => {
     const defaultView = currentMap.tools.views?.[0]?.id ?? "all"
-    return state.component !== null || state.machine !== null || (state.level === "tools" && state.view !== defaultView) || state.search !== ""
+    return (
+      state.component !== null ||
+      state.machine !== null ||
+      (state.level === "tools" && (state.lens !== null || state.view !== defaultView)) ||
+      state.search !== ""
+    )
   }
 
   const isEdgeShown = (level: MapLevelId, edge: MapConnection | TopologyLink): boolean =>
@@ -94,23 +112,18 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
   const paintLayers = (): void =>
     paintLayerBadges(currentMap, toolBoxes, machineBoxes, machineById, layerStore, activeLayers)
 
-  function placeNumbers(): void {
+  function placeLabels(): void {
     if (state.level !== "tools" || toolCenters.size === 0) return
-    const filtered = isFiltered()
-    const visibleIndices = new Set<number>()
-    let count = 0
-    for (const line of toolLines) {
-      const shown = filtered && isEdgeShown("tools", line.edge)
-      if (line.label) line.label.hidden = !shown
-      if (!shown) continue
-      visibleIndices.add(line.edgeIndex)
-      if (line.label) line.label.textContent = String(++count)
-    }
-    const positions = computeNumberPositions(toolCenters, toolRoutes, visibleIndices)
-    for (const line of toolLines) {
-      const pos = positions.get(line.edgeIndex)
-      if (pos && line.label) placeElement(line.label, pos[0], pos[1])
-    }
+    placeLineLabels({
+      lines: toolLines,
+      centers: toolCenters,
+      routes: toolRoutes,
+      layerStore,
+      activeLayers,
+      filtered: isFiltered(),
+      isShown: (edge) => isEdgeShown("tools", edge),
+      lens: state.lens,
+    })
   }
 
   function redraw(): void {
@@ -118,46 +131,33 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
       const result = redrawToolsLines(toolsCanvas, toolBoxes, toolLines, currentMap.tools.interfaces)
       toolCenters = result.centers
       toolRoutes = result.routes
-      placeNumbers()
+      placeLabels()
     } else if (currentMap.topology) {
       redrawMachinesLines(machinesCanvas, machineBoxes, machineLines, currentMap.topology.links)
     }
   }
 
-  function paint(): void {
-    const level = state.level
-    const lines = level === "tools" ? toolLines : machineLines
-    const boxes = level === "tools" ? toolBoxes : machineBoxes
-    const edges = level === "tools" ? currentMap.tools.interfaces : (currentMap.topology?.links ?? [])
-    const filtered = isFiltered()
-    const touched = new Set<string>(
-      state.machine && machineById.has(state.machine)
-        ? getMachineMembers(machineById.get(state.machine)!, currentMap.tools.components)
-        : [],
-    )
-    for (const { edge, path, label } of lines) {
-      const shown = isEdgeShown(level, edge)
-      const isAtPeek = shown && state.peeked !== null && (edge.from === state.peeked || edge.to === state.peeked)
-      const strong = state.hovered ? edge === state.hovered : state.peeked ? isAtPeek : shown && filtered
-      const off = !shown || (state.peeked !== null && !isAtPeek) || (state.hovered !== null && level === "tools" && edge !== state.hovered)
-      path.setAttribute("class", `lc-map-line${off ? " is-off" : ""}${shown ? "" : " is-hidden"}${strong ? " is-strong" : ""}`)
-      label?.classList.toggle("is-off", off)
+  const paint = (): void =>
+    paintMapSelection({
+      map: currentMap,
+      state,
+      filtered: isFiltered(),
+      toolBoxes,
+      machineBoxes,
+      machineById,
+      toolLines,
+      machineLines,
+      isEdgeShown,
+    })
+
+  function toggleLayerLens(nextLens: LayerLens, layerId?: string): void {
+    if (state.lens?.id === nextLens.id) {
+      lensOwnerLayerId = null
+      select({ lens: null })
+      return
     }
-    for (const edge of edges) if (isEdgeShown(level, edge)) { touched.add(edge.from); touched.add(edge.to) }
-    const named = new Set<string>(state.component ? [state.component] : [])
-    for (const { edge } of lines) {
-      if (isEdgeShown(level, edge) && (state.hovered ? edge === state.hovered : state.peeked ? edge.from === state.peeked || edge.to === state.peeked : filtered)) {
-        named.add(edge.from)
-        named.add(edge.to)
-      }
-    }
-    if (state.peeked) named.add(state.peeked)
-    for (const [id, box] of boxes) {
-      const isOutside = filtered && !touched.has(id) && id !== state.component
-      box.classList.toggle("is-dim", isOutside || (level === "tools" && (state.peeked !== null || state.hovered !== null) && !named.has(id)))
-      box.classList.toggle("is-named", state.allNames || named.has(id))
-      box.setAttribute("aria-pressed", String(id === state.component))
-    }
+    lensOwnerLayerId = layerId ?? null
+    select({ level: "tools", lens: cloneLayerLens(nextLens), component: null, machine: null }, true)
   }
 
   function writePanel(): void {
@@ -170,6 +170,7 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
       view: state.view,
       component: state.component,
       machine: state.machine,
+      lens: state.lens,
       search: state.search,
       filtered: isFiltered(),
       shownEdges: edges.filter((edge) => isEdgeShown(state.level, edge)),
@@ -182,52 +183,26 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
         state.hovered = edge
         paint()
       },
+      onToggleLens: toggleLayerLens,
     })
   }
 
-  function rebuildLayerButtons(): void {
-    layersGroup.replaceChildren()
-    for (const [id, layer] of layerStore) {
-      const label =
-        layer.status === "unavailable"
-          ? `${layer.name} (not available)`
-          : layer.status === "loading"
-            ? `${layer.name} (loading)`
-            : layer.name
-      const button = createEl(doc, "button", {
-        type: "button",
-        class: "lc-button lc-button-small",
-        "data-layer": id,
-        "aria-pressed": String(activeLayers.has(id)),
-        text: label,
-      })
-      button.addEventListener("click", () => {
-        if (activeLayers.has(id)) activeLayers.delete(id)
-        else activeLayers.add(id)
-        refreshLayers()
-        options.onSelect?.(getState())
-      })
-      layersGroup.append(button)
-    }
-    layersGroup.hidden = layerStore.size === 0
-    layerKeyList.hidden = layerStore.size === 0
-  }
+  const rebuildLensButtons = (): void =>
+    renderLensButtons(doc, lensesGroup, state, layerStore, activeLayers, toggleLayerLens)
 
-  function writeControls(): void {
-    for (const button of Array.from(levelsGroup.children) as HTMLElement[]) {
-      button.setAttribute("aria-pressed", String(button.dataset.level === state.level))
-    }
-    for (const button of Array.from(viewsGroup.children) as HTMLElement[]) {
-      button.setAttribute("aria-pressed", String(state.component === null && state.machine === null && button.dataset.view === state.view))
-    }
-    viewsGroup.hidden = state.level !== "tools" || (currentMap.tools.views?.length ?? 0) === 0
-    namesButton.hidden = state.level !== "tools"
-    namesButton.setAttribute("aria-pressed", String(state.allNames))
-    machinesCanvas.hidden = state.level !== "machines"
-    toolsCanvas.hidden = state.level !== "tools"
-    const activeTypes = state.level === "tools" ? currentMap.tools.types : (currentMap.topology?.types ?? {})
-    typeKeyList.replaceChildren(...Object.entries(activeTypes).map(([type, name]) => createEl(doc, "li", {}, [createTypeSample(doc, type), name])))
-  }
+  const rebuildLayerButtons = (): void =>
+    renderLayerButtons(doc, layersGroup, layerKeyList, layerStore, activeLayers, () => {
+      refreshLayers()
+      options.onSelect?.(getState())
+    })
+
+  const writeControls = (): void =>
+    syncMapControls(
+      doc,
+      { levelsGroup, viewsGroup, lensesGroup, namesButton, machinesCanvas, toolsCanvas, typeKeyList },
+      currentMap,
+      state,
+    )
 
   function rebuildDom(): void {
     toolById = new Map(currentMap.tools.components.map((part) => [part.id, part]))
@@ -254,27 +229,17 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
     toolBoxes = builtTools.boxes
     toolLines = builtTools.lines
 
-    levelsGroup.replaceChildren()
-    if (currentMap.topology) {
-      for (const [id, label] of [
-        ["machines", "Machines and platforms"],
-        ["tools", "Tools and services"],
-      ] as const) {
-        const button = createEl(doc, "button", { type: "button", class: "lc-button lc-button-small", "data-level": id, text: label })
-        button.addEventListener("click", () => select({ level: id, view: currentMap.tools.views?.[0]?.id ?? "all", component: null, machine: null }))
-        levelsGroup.append(button)
-      }
-    }
-    levelsGroup.hidden = !currentMap.topology
-
-    viewsGroup.replaceChildren()
-    for (const view of currentMap.tools.views ?? []) {
-      const button = createEl(doc, "button", { type: "button", class: "lc-button lc-button-small", "data-view": view.id, text: view.name })
-      button.addEventListener("click", () => select({ view: view.id, component: null, machine: null }))
-      viewsGroup.append(button)
-    }
+    renderLevelAndViewButtons(
+      doc,
+      levelsGroup,
+      viewsGroup,
+      currentMap,
+      (id) => select({ level: id, view: currentMap.tools.views?.[0]?.id ?? "all", component: null, machine: null }),
+      (viewId) => select({ view: viewId, component: null, machine: null }),
+    )
 
     rebuildLayerButtons()
+    rebuildLensButtons()
     writeControls()
     paintLayers()
     paint()
@@ -288,29 +253,52 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
       view: state.view,
       component: state.component,
       machine: state.machine,
+      lens: state.lens ? cloneLayerLens(state.lens) : null,
       search: state.search,
       allNames: state.allNames,
       activeLayers: [...activeLayers],
     }
   }
 
-  function select(change: Partial<Omit<MapSelectionState, "activeLayers">>): void {
-    const nextLevel = change.level === "machines" && currentMap.topology === undefined ? "tools" : (change.level ?? state.level)
+  function select(change: Partial<Omit<MapSelectionState, "activeLayers">>, preserveLensOwner = false): void {
+    const requestedLens = change.lens
+    const nextLevel =
+      requestedLens !== undefined && requestedLens !== null
+        ? "tools"
+        : change.level === "machines" && currentMap.topology === undefined
+          ? "tools"
+          : (change.level ?? state.level)
     const levelChanged = nextLevel !== state.level
     state.level = nextLevel
     if (change.view !== undefined) state.view = change.view
     if (change.component !== undefined) state.component = change.component
     if (change.machine !== undefined) state.machine = change.machine
+    if (requestedLens !== undefined) {
+      state.lens = requestedLens ? cloneLayerLens(requestedLens) : null
+      if (!preserveLensOwner) lensOwnerLayerId = null
+      if (state.lens !== null) {
+        if (change.component === undefined) state.component = null
+        if (change.machine === undefined) state.machine = null
+      }
+    } else if (
+      change.component !== undefined ||
+      change.machine !== undefined ||
+      change.view !== undefined ||
+      nextLevel === "machines"
+    ) {
+      state.lens = null
+      lensOwnerLayerId = null
+    }
     if (change.search !== undefined) state.search = change.search
     if (change.allNames !== undefined) state.allNames = change.allNames
     state.hovered = null
     state.peeked = null
-    if (change.component || change.machine) state.view = currentMap.tools.views?.[0]?.id ?? "all"
+    if (change.component || change.machine || state.lens !== null) state.view = currentMap.tools.views?.[0]?.id ?? "all"
     writeControls()
     paint()
     writePanel()
     if (levelChanged) redraw()
-    else placeNumbers()
+    else placeLabels()
     options.onSelect?.(getState())
   }
 
@@ -327,20 +315,31 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
   inspectorRefs.clearButton.addEventListener("click", () => {
     const origin = state.component !== null ? (state.level === "tools" ? toolBoxes : machineBoxes).get(state.component) ?? null : null
     searchInput.value = ""
-    select({ view: currentMap.tools.views?.[0]?.id ?? "all", component: null, machine: null, search: "" })
+    select({ view: currentMap.tools.views?.[0]?.id ?? "all", component: null, machine: null, lens: null, search: "" })
     origin?.focus()
   })
   function refreshLayers(): void {
+    let clearedLens = false
+    if (state.lens !== null && lensOwnerLayerId !== null && !layerOwnsLens(layerStore, activeLayers, lensOwnerLayerId, state.lens.id)) {
+      state.lens = null
+      lensOwnerLayerId = null
+      clearedLens = true
+    }
     rebuildLayerButtons()
+    rebuildLensButtons()
+    writeControls()
     renderNotices(doc, warningsList, currentWarnings, layerStore, activeLayers)
     paintLayers()
+    if (clearedLens) paint()
     writePanel()
+    placeLabels()
+    if (clearedLens) options.onSelect?.(getState())
   }
   const layerTimeouts = createLayerTimeoutScheduler(layerStore, refreshLayers)
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.key !== "Escape") return
-    if (state.component === null && state.machine === null) return
+    if (state.component === null && state.machine === null && state.lens === null) return
     const active = doc.activeElement
     if (!active || !root.contains(active)) return
     inspectorRefs.clearButton.click()
@@ -381,7 +380,9 @@ export function mountMap(container: HTMLElement, inputMap: MapDocument, options:
       renderNotices(doc, warningsList, currentWarnings, layerStore, activeLayers)
       rebuildDom()
     },
-    select,
+    select(change): void {
+      select(change)
+    },
     redraw,
     getState,
     getWarnings: () => currentWarnings,

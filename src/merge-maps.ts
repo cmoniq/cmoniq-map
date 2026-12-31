@@ -1,11 +1,14 @@
 import { placeUnpositionedParts } from "./layout-parts.js"
-import { NEUTRAL_PART_IDS, PUBLIC_TYPE_LABELS, TOPOLOGY_TYPE_LABELS } from "./public-catalog.js"
+import { NEUTRAL_PART_IDS, PUBLIC_PART_IDS, PUBLIC_TYPE_LABELS, TOPOLOGY_TYPE_LABELS } from "./public-catalog.js"
 import type {
   MapConnection,
   MapDocument,
   MapGroup,
+  MapLibraryInfo,
   MapOverlay,
+  MapOverlayPart,
   MapPart,
+  MapView,
   MapWarning,
   MapZone,
   ToolsLevel,
@@ -13,6 +16,7 @@ import type {
 } from "./types.js"
 
 const NEUTRAL_SET = new Set<string>(NEUTRAL_PART_IDS)
+const PUBLIC_SET = new Set<string>(PUBLIC_PART_IDS)
 
 function mergeById<T extends { readonly id: string }>(
   base: readonly T[],
@@ -33,6 +37,15 @@ function mergeById<T extends { readonly id: string }>(
   return result
 }
 
+function mergeConnectionViews(
+  baseViews: readonly string[] | undefined,
+  overlayViews: readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (!baseViews || baseViews.length === 0) return overlayViews ? [...overlayViews] : undefined
+  if (!overlayViews || overlayViews.length === 0) return [...baseViews]
+  return [...new Set([...baseViews, ...overlayViews])]
+}
+
 function mergeConnections(
   base: readonly MapConnection[],
   additions: readonly MapConnection[] | undefined,
@@ -48,10 +61,45 @@ function mergeConnections(
     const key = `${addition.from}\0${addition.to}\0${addition.type}`
     const existing = indexByTriple.get(key)
     if (existing !== undefined && merged[existing].at === undefined && merged[existing].what === undefined) {
-      merged[existing] = { ...merged[existing], ...addition }
+      const views = mergeConnectionViews(merged[existing].views, addition.views)
+      merged[existing] = {
+        ...merged[existing],
+        ...addition,
+        ...(views !== undefined ? { views } : {}),
+      }
     } else {
       merged.push({ ...addition })
     }
+  }
+  return merged
+}
+
+/** Give every part that only the overlay names a name and a scope, so that it can be drawn. */
+function completeParts(
+  base: readonly MapPart[],
+  additions: readonly MapOverlayPart[] | undefined,
+): readonly MapPart[] | undefined {
+  const known = new Map(base.map((part) => [part.id, part]))
+  return additions?.map((part) => {
+    const existing = known.get(part.id)
+    const hasName = part.name !== undefined && part.name.length > 0
+    return {
+      ...part,
+      name: hasName ? (part.name as string) : (existing?.name ?? part.id),
+      scope: part.scope ?? existing?.scope ?? (PUBLIC_SET.has(part.id) ? "cmoniq" : "personal"),
+    }
+  })
+}
+
+/** Join the libraries of both maps: a tool that only the overlay names is one more user of the library. */
+function mergeLibraries(
+  base: Readonly<Record<string, MapLibraryInfo>>,
+  additions: Readonly<Record<string, MapLibraryInfo>>,
+): Readonly<Record<string, MapLibraryInfo>> {
+  const merged: Record<string, MapLibraryInfo> = { ...base }
+  for (const [id, addition] of Object.entries(additions)) {
+    const users = new Set([...(base[id]?.usedBy ?? []), ...addition.usedBy])
+    merged[id] = { ...base[id], ...addition, usedBy: [...users].sort() }
   }
   return merged
 }
@@ -65,7 +113,10 @@ export function mergeMaps(base: MapDocument, overlay?: MapOverlay | null): MapDo
 
   const baseTools = base.tools
   const overTools = overlay.tools
-  let components = mergeById<MapPart>(baseTools.components, overTools?.components)
+  let components = mergeById<MapPart>(
+    baseTools.components,
+    completeParts(baseTools.components, overTools?.components),
+  )
   if (overTools?.partOverrides) {
     components = components.map((part) => {
       const patch = overTools.partOverrides?.[part.id]
@@ -73,16 +124,24 @@ export function mergeMaps(base: MapDocument, overlay?: MapOverlay | null): MapDo
     })
   }
 
+  const mergedViews =
+    (baseTools.views && baseTools.views.length > 0) || (overTools?.views && overTools.views.length > 0)
+      ? mergeById<MapView>(baseTools.views ?? [], overTools?.views).map((view) => ({
+          ...view,
+          ...(view.without ? { without: [...view.without] } : {}),
+        }))
+      : undefined
+
   const mergedTools: ToolsLevel = placeUnpositionedParts({
     size: overTools?.size ?? baseTools.size,
     zones: mergeById<MapZone>(baseTools.zones, overTools?.zones),
     groups: mergeById<MapGroup>(baseTools.groups ?? [], overTools?.groups),
     types: { ...baseTools.types, ...(overTools?.types ?? {}) },
-    ...(overTools?.views ?? baseTools.views ? { views: overTools?.views ?? baseTools.views } : {}),
+    ...(mergedViews !== undefined ? { views: mergedViews } : {}),
     components,
     interfaces: mergeConnections(baseTools.interfaces, overTools?.interfaces),
     ...(overTools?.libraries || baseTools.libraries
-      ? { libraries: { ...(baseTools.libraries ?? {}), ...(overTools?.libraries ?? {}) } }
+      ? { libraries: mergeLibraries(baseTools.libraries ?? {}, overTools?.libraries ?? {}) }
       : {}),
   })
 
@@ -97,20 +156,36 @@ export function mergeMaps(base: MapDocument, overlay?: MapOverlay | null): MapDo
 
 /**
  * Keep only neutral parts, private/outside parts, and Cmoniq tools listed in `installedParts`,
- * plus connections where both ends are visible.
+ * plus connections where both ends are visible. Any connection listed in `keepConnections` is kept
+ * together with its `from` and `to` parts even when one or both are not installed (SRQ-WOT-020).
  */
 export function filterVisibleMap(
   map: MapDocument,
   installedParts?: ReadonlySet<string> | readonly string[] | null,
+  keepConnections?: readonly Pick<MapConnection, "from" | "to" | "type">[],
 ): MapDocument {
   if (installedParts === undefined || installedParts === null) return map
   const installed = installedParts instanceof Set ? installedParts : new Set<string>(installedParts)
-  const visibleComponents = map.tools.components.filter(
-    (part) => NEUTRAL_SET.has(part.id) || part.scope !== "cmoniq" || installed.has(part.id),
+  const keptEdgeKeys = new Set(
+    (keepConnections ?? []).map((edge) => `${edge.from}\0${edge.to}\0${edge.type}`),
   )
-  const visibleIds = new Set(visibleComponents.map((part) => part.id))
-  const visibleInterfaces = map.tools.interfaces.filter(
-    (edge) => visibleIds.has(edge.from) && visibleIds.has(edge.to),
+  const baseVisibleIds = new Set(
+    map.tools.components
+      .filter((part) => NEUTRAL_SET.has(part.id) || part.scope !== "cmoniq" || installed.has(part.id))
+      .map((part) => part.id),
+  )
+  const forcedPartIds = new Set<string>()
+  const visibleInterfaces = map.tools.interfaces.filter((edge) => {
+    if (baseVisibleIds.has(edge.from) && baseVisibleIds.has(edge.to)) return true
+    if (keptEdgeKeys.has(`${edge.from}\0${edge.to}\0${edge.type}`)) {
+      forcedPartIds.add(edge.from)
+      forcedPartIds.add(edge.to)
+      return true
+    }
+    return false
+  })
+  const visibleComponents = map.tools.components.filter(
+    (part) => baseVisibleIds.has(part.id) || forcedPartIds.has(part.id),
   )
   return {
     ...map,

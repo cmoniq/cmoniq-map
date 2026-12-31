@@ -5,9 +5,11 @@ import {
   LAYER_STATE_META,
   LAYER_STATE_ORDER,
 } from "./layers.js"
+import { isEdgeInLens } from "./lens.js"
 import { getMachineMembers } from "./render-canvas.js"
 import type { InspectorRefs } from "./render-panel.js"
 import type {
+  LayerLens,
   LayerSnapshot,
   MapConnection,
   MapDocument,
@@ -23,6 +25,7 @@ export interface MapChromeRefs {
   readonly levelsGroup: HTMLDivElement
   readonly viewsGroup: HTMLDivElement
   readonly layersGroup: HTMLDivElement
+  readonly lensesGroup: HTMLDivElement
   readonly namesButton: HTMLButtonElement
   readonly searchInput: HTMLInputElement
   readonly warningsList: HTMLUListElement
@@ -38,6 +41,7 @@ export interface MapFilterState {
   readonly view: string
   readonly component: string | null
   readonly machine: string | null
+  readonly lens: LayerLens | null
   readonly search: string
 }
 
@@ -52,6 +56,8 @@ export function buildMapChrome(
   const levelsGroup = createEl(doc, "div", { class: "lc-map-levels", role: "group", "aria-label": "Level" })
   const viewsGroup = createEl(doc, "div", { class: "lc-map-views", role: "group", "aria-label": "View" })
   const layersGroup = createEl(doc, "div", { class: "lc-map-layers", role: "group", "aria-label": "Layers" })
+  const lensesGroup = createEl(doc, "div", { class: "lc-map-lenses", role: "group", "aria-label": "Focus" })
+  lensesGroup.hidden = true
   const namesButton = createEl(doc, "button", {
     type: "button",
     class: "lc-button lc-button-small lc-map-names",
@@ -123,7 +129,7 @@ export function buildMapChrome(
   ])
 
   if (options.showControls !== false) {
-    controlsBar.append(levelsGroup, viewsGroup, layersGroup, namesButton, searchLabel)
+    controlsBar.append(levelsGroup, viewsGroup, layersGroup, lensesGroup, namesButton, searchLabel)
     root.append(controlsBar)
   }
   root.append(warningsList, stage)
@@ -135,6 +141,7 @@ export function buildMapChrome(
     levelsGroup,
     viewsGroup,
     layersGroup,
+    lensesGroup,
     namesButton,
     searchInput,
     warningsList,
@@ -161,12 +168,17 @@ export function isEdgeVisible(
     const a = byId.get(edge.from)
     const b = byId.get(edge.to)
     const label = level === "machines" ? (edge as TopologyLink).label : undefined
-    const matches = [a?.name, a?.at, b?.name, b?.at, types[edge.type] ?? edge.type, label, edge.at, edge.what, edge.src]
+    const matches = [a?.name, a?.at, b?.name, b?.at, types[edge.type] ?? edge.type, label, edge.at, edge.what, String(edge.src ?? "")]
       .filter(Boolean)
       .join(" ")
       .toLowerCase()
       .includes(filter.search)
     if (!matches) return false
+  }
+  if (level === "tools" && filter.lens !== null) {
+    const toolEdge = edge as MapConnection
+    if (!isEdgeInLens(filter.lens, toolEdge)) return false
+    return filter.component === null || toolEdge.from === filter.component || toolEdge.to === filter.component
   }
   if (filter.component !== null) return edge.from === filter.component || edge.to === filter.component
   if (level !== "tools") return true
