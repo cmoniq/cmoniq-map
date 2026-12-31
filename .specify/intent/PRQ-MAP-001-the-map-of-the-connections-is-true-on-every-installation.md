@@ -3,7 +3,7 @@ title: "PRQ-MAP-001 — The map of the connections is true on every installation
 sidebar_position: 1
 description: "The map of the connections agrees with what the Cmoniq tools and the personal systems really do, with every selection of installed tools."
 draft_state: ai-generated
-ai_reason: "Written from the requirements that Simon approved on 2026-12-30 (draft version 4), not yet reviewed as a page."
+ai_reason: "Written from the requirements that the developer approved on 2026-12-30 (draft version 4), not yet reviewed as a page."
 ---
 
 # PRQ-MAP-001 — The map of the connections is true on every installation

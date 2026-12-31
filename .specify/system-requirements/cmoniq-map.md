@@ -3,7 +3,7 @@ title: "System requirements — cmoniq-map"
 sidebar_position: 1
 description: "System requirements for cmoniq-map, the zero-dependency library that holds the map of the connections and judges the map."
 draft_state: ai-generated
-ai_reason: "Written from the requirements that Simon approved on 2026-12-30 (draft version 4), not yet reviewed as a page."
+ai_reason: "Written from the requirements that the developer approved on 2026-12-30 (draft version 4), not yet reviewed as a page."
 ---
 
 # System requirements — cmoniq-map
@@ -84,4 +84,4 @@ These rows cover the connection check, public views, and generic layer focus len
 | The full suite, every settings file followed, environment variables not visible | Two lines `not-checkable` |
 | A personal extension with invalid JSON | The reason `invalid_json`, no private text, every tool still works |
 | User Mode with rattorney, whose web interface was started once and is stopped | One `health-check` target `unknown`, exit code 0 |
-| All tools with the extension of Simon | No result `wrong` |
+| All tools with the extension of the developer | No result `wrong` |

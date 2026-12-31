@@ -124,6 +124,13 @@ export {
 } from "./layers.js"
 
 export {
+  buildUnavailableLayerSnapshot,
+  readLayerUpstreamReason,
+  sanitizeProxiedLayerSnapshot,
+  type SanitizeProxiedLayerOptions,
+} from "./layer-sanitize.js"
+
+export {
   cloneLayerLens,
   collectActiveLayerLenses,
   collectLensEdgeStep,

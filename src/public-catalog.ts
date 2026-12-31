@@ -234,6 +234,11 @@ export const PUBLIC_INTERFACES: readonly PublicInterface[] = Object.freeze([
   Object.freeze({ from: "wotter", to: "quotapus", type: "cli", views: freezePublicViews("ops") }),
   Object.freeze({ from: "wotter", to: "converseal", type: "cli", views: freezePublicViews("ops") }),
   Object.freeze({ from: "logs", to: "tracehound", type: "file", views: freezePublicViews("logs") }),
+  Object.freeze({ from: "reqcoon", to: "wotter", type: "http", views: freezePublicViews("checks", "ops") }),
+  Object.freeze({ from: "reqcoon", to: "tracehound", type: "http", views: freezePublicViews("logs", "ops") }),
+  Object.freeze({ from: "reqcoon", to: "tracehound", type: "cli", views: freezePublicViews("logs", "ops") }),
+  Object.freeze({ from: "tracehound", to: "wotter", type: "http", views: freezePublicViews("checks", "logs") }),
+  Object.freeze({ from: "tracehound", to: "reqcoon", type: "http", views: freezePublicViews("requirements", "logs") }),
 ])
 
 /**

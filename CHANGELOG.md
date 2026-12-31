@@ -2,6 +2,16 @@
 
 All notable changes to `@cmoniq/cmoniq-map` are documented here.
 
+## 0.3.0 - 2026-12-31
+
+### Added
+
+- Support symmetric cross-tool map layers, tracehound edge liveness overlays, and workflow focus lenses.
+
+### Documentation
+
+- Document the cross-tool layer proxy sanitizer API.
+
 ## 0.2.0 - 2026-12-31
 
 ### added

@@ -3,7 +3,7 @@ title: "UC-MAP-001 — Know whether the map of my connections is still true"
 sidebar_position: 1
 description: "The developer asks an installed Cmoniq tool for its state and sees every connection that differs from the map, with the way out."
 draft_state: ai-generated
-ai_reason: "Written from the requirements that Simon approved on 2026-12-30 (draft version 4), not yet reviewed as a page."
+ai_reason: "Written from the requirements that the developer approved on 2026-12-30 (draft version 4), not yet reviewed as a page."
 ---
 
 # UC-MAP-001 — Know whether the map of my connections is still true

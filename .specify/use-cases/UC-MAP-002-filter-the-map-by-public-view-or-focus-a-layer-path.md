@@ -3,7 +3,7 @@ title: "UC-MAP-002 — Filter the map by public view or focus a layer-supplied p
 sidebar_position: 2
 description: "The developer narrows the tools-level interface map to a portable public view or activates a layer-supplied edge lens to inspect one path alongside live layer badges."
 draft_state: ai-generated
-ai_reason: "Drafted from Simon's 2026-12-30 1A/2A decision for Slice 1 (t-0ff4ce), not yet reviewed as a page."
+ai_reason: "Drafted from the developer's 2026-12-30 1A/2A decision for Slice 1 (t-0ff4ce), not yet reviewed as a page."
 ---
 
 # UC-MAP-002 — Filter the map by public view or focus a layer-supplied path
