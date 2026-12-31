@@ -19,7 +19,7 @@ test("validatePublicInterfaces accepts the real public list and one invented val
   const realResult = validatePublicInterfaces(PUBLIC_INTERFACES)
   assert.equal(realResult.ok, true, realResult.errors.map((e) => e.message).join("\n"))
   assert.equal(realResult.errors.length, 0)
-  assert.equal(PUBLIC_INTERFACES.length, 105)
+  assert.equal(PUBLIC_INTERFACES.length, 107)
 
   const inventedValid = { from: "reqflect", to: "wotter", type: "git" } as const
   const withInvented = validatePublicInterfaces([...PUBLIC_INTERFACES, inventedValid])

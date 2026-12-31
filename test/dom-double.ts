@@ -52,7 +52,9 @@ export class FakeElement {
     setProperty: (k: string, v: string) => void
     left: string
     top: string
+    width: string
     height: string
+    transform: string
   }
   readonly classList: FakeClassList
   parentNode: FakeElement | null = null
@@ -61,6 +63,12 @@ export class FakeElement {
   open = false
   value = ""
   scrollTop = 0
+  offsetWidth = 400
+  offsetHeight = 300
+  clientWidth = 400
+  clientHeight = 300
+  clientLeft = 0
+  clientTop = 0
   private _text = ""
   private readonly listeners = new Map<string, Array<(event: unknown) => void>>()
 
@@ -74,7 +82,9 @@ export class FakeElement {
       setProperty: () => undefined,
       left: "",
       top: "",
+      width: "",
       height: "",
+      transform: "",
     }
   }
 
@@ -183,10 +193,22 @@ export class FakeElement {
   querySelector(selector: string): FakeElement | null {
     return this.querySelectorAll(selector)[0] ?? null
   }
+
+  closest(selector: string): FakeElement | null {
+    let cur: FakeElement | null = this
+    while (cur !== null) {
+      if (selector === "a[href]" ? cur.tagName === "A" && cur.getAttribute("href") !== null : matchesSelector(cur, selector)) {
+        return cur
+      }
+      cur = cur.parentNode
+    }
+    return null
+  }
 }
 
 export class FakeDocument {
   activeElement: FakeElement | null = null
+  private readonly listeners = new Map<string, Array<(event: unknown) => void>>()
 
   createElement(tagName: string): FakeElement {
     return new FakeElement(this, tagName)
@@ -194,5 +216,22 @@ export class FakeDocument {
 
   createElementNS(_ns: string, tagName: string): FakeElement {
     return new FakeElement(this, tagName)
+  }
+
+  addEventListener(type: string, listener: (event: unknown) => void): void {
+    const list = this.listeners.get(type) ?? []
+    list.push(listener)
+    this.listeners.set(type, list)
+  }
+
+  removeEventListener(type: string, listener: (event: unknown) => void): void {
+    const list = this.listeners.get(type)
+    if (!list) return
+    const idx = list.indexOf(listener)
+    if (idx >= 0) list.splice(idx, 1)
+  }
+
+  dispatchEvent(event: { type: string; key?: string; defaultPrevented?: boolean; preventDefault?: () => void }): void {
+    for (const listener of this.listeners.get(event.type) ?? []) listener(event)
   }
 }

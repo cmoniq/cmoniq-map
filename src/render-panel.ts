@@ -45,6 +45,8 @@ export interface InspectorInput {
   readonly machine: string | null
   readonly lens: LayerLens | null
   readonly search: string
+  readonly issuesOnly: boolean
+  readonly types: readonly string[]
   readonly filtered: boolean
   readonly shownEdges: readonly (MapConnection | TopologyLink)[]
   readonly toolById: ReadonlyMap<string, MapPart>
@@ -52,7 +54,9 @@ export interface InspectorInput {
   readonly layerStore: ReadonlyMap<string, LayerSnapshot>
   readonly activeLayers: ReadonlySet<string>
   readonly resolveDocs: RenderMapOptions["resolveDocs"]
+  readonly resolvePartLink?: RenderMapOptions["resolvePartLink"]
   readonly onHover: (edge: MapConnection | TopologyLink | null) => void
+  readonly onSelectNode: (nodeId: string) => void
   readonly onToggleLens: (lens: LayerLens, layerId?: string) => void
 }
 
@@ -186,6 +190,25 @@ export function renderInspectorPanel(input: InspectorInput): void {
   const facts = [`${displayedEdges.length} ${unit}${displayedEdges.length === 1 ? "" : "s"}`]
   if (chosen?.at) facts.push(chosen.at)
   refs.facts.replaceChildren(facts.join(", "))
+  if (chosenTool && input.resolvePartLink) {
+    const resolvedLink = input.resolvePartLink(chosenTool)
+    if (resolvedLink && typeof resolvedLink.href === "string" && resolvedLink.href.trim().length > 0) {
+      const href = resolvedLink.href.trim()
+      const label =
+        typeof resolvedLink.label === "string" && resolvedLink.label.trim().length > 0
+          ? resolvedLink.label.trim()
+          : "Open cockpit"
+      refs.facts.append(
+        " ",
+        createEl(doc, "a", {
+          href,
+          "data-part-cockpit-link": chosenTool.id,
+          ...(isExternalHref(href) ? { target: "_blank", rel: "noopener noreferrer" } : {}),
+          text: label,
+        }),
+      )
+    }
+  }
   if (chosen?.docs) {
     const href = input.resolveDocs ? input.resolveDocs(chosen.docs) : map.docsBase ? `${map.docsBase}${chosen.docs}` : chosen.docs
     refs.facts.append(" ", createEl(doc, "a", { href, text: "Documentation" }))
@@ -266,6 +289,18 @@ export function renderInspectorPanel(input: InspectorInput): void {
   refs.diveButton.textContent = memberCount === 1 ? "Show its connections to the tools" : `Show the ${memberCount} parts on it`
 
   const types = level === "tools" ? map.tools.types : (map.topology?.types ?? {})
+  const renderEndNode = (nodeId: string, label: string): HTMLElement => {
+    const canJump = nodeId !== component && (level === "tools" ? toolById.has(nodeId) : machineById.has(nodeId))
+    if (!canJump) return createEl(doc, "strong", { text: label })
+    const btn = createEl(doc, "button", {
+      type: "button",
+      class: "lc-map-row-end",
+      "data-jump-node": nodeId,
+      text: label,
+    })
+    btn.addEventListener("click", () => input.onSelectNode(nodeId))
+    return btn
+  }
   refs.list.replaceChildren(
     ...displayedEdges.map((edge, index) => {
       const fromName = (level === "tools" ? toolById.get(edge.from)?.name : machineById.get(edge.from)?.name) ?? edge.from
@@ -280,9 +315,9 @@ export function renderInspectorPanel(input: InspectorInput): void {
       const rowChildren: HTMLElement[] = [
         createEl(doc, "p", { class: "lc-map-row-ends" }, [
           ...(level === "tools" && filtered ? [createEl(doc, "span", { class: "lc-map-number", text: stepLabel })] : []),
-          createEl(doc, "strong", { text: fromName }),
+          renderEndNode(edge.from, fromName),
           arrow,
-          createEl(doc, "strong", { text: toName }),
+          renderEndNode(edge.to, toName),
         ]),
       ]
       const marks = level === "tools" ? collectConnectionLayerEntries(input.layerStore, input.activeLayers, edge) : []
@@ -318,9 +353,13 @@ export function renderInspectorPanel(input: InspectorInput): void {
       createEl(doc, "li", {
         text: search
           ? "Nothing matches this search on this level."
-          : activeLens !== null
-            ? "No visible connection belongs to this focus lens."
-            : "No connection is known for this part.",
+          : input.issuesOnly
+            ? "No connection with an open issue matches the active layers and filters."
+            : input.types.length > 0
+              ? "No visible connection matches the selected connection types."
+              : activeLens !== null
+                ? "No visible connection belongs to this focus lens."
+                : "No connection is known for this part.",
       }),
     )
   }

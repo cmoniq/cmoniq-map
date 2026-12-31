@@ -35,6 +35,7 @@ export type {
   MapWarning,
   MapZone,
   NeutralPartId,
+  PartLinkSpec,
   PlacedConnection,
   PublicInterface,
   PublicInterfaceType,
@@ -183,3 +184,21 @@ export {
 } from "./route-machines.js"
 
 export { mountMap } from "./render-map.js"
+
+export {
+  createHostMapController,
+  normalizeLayerSnapshotSameOriginLinks,
+  normalizeSameOriginMapLink,
+  type HostMapController,
+  type HostMapFocusRequest,
+  type HostMapLayerDescriptor,
+  type HostMapOptions,
+  type HostMapPayload,
+  type HostMapStorage,
+} from "./host-map.js"
+
+export {
+  createMapDialogController,
+  type MapDialogController,
+  type MapDialogOptions,
+} from "./host-dialog.js"

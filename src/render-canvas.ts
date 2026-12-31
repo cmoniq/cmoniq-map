@@ -244,7 +244,7 @@ export function buildToolsCanvas(
   return { boxes, lines }
 }
 
-/** Recompute SVG paths for the tools canvas from live DOM bounding boxes. */
+/** Recompute SVG paths for the tools canvas from live DOM bounding boxes (accounting for CSS zoom scale). */
 export function redrawToolsLines(
   canvas: HTMLElement,
   boxes: ReadonlyMap<string, HTMLButtonElement>,
@@ -253,12 +253,17 @@ export function redrawToolsLines(
 ): { readonly centers: Map<string, PixelPoint>; readonly routes: readonly ToolRoute[] } {
   const mapRect = canvas.getBoundingClientRect()
   if (mapRect.width === 0) return { centers: new Map(), routes: [] }
-  const left = mapRect.left + canvas.clientLeft
-  const top = mapRect.top + canvas.clientTop
+  const scaleX = canvas.offsetWidth > 0 ? mapRect.width / canvas.offsetWidth : 1
+  const scaleY = canvas.offsetHeight > 0 ? mapRect.height / canvas.offsetHeight : scaleX
+  const left = mapRect.left + canvas.clientLeft * scaleX
+  const top = mapRect.top + canvas.clientTop * scaleY
   const centers = new Map<string, PixelPoint>()
   for (const [id, button] of boxes) {
     const rect = button.getBoundingClientRect()
-    centers.set(id, [rect.left + rect.width / 2 - left, rect.top + rect.height / 2 - top])
+    centers.set(id, [
+      (rect.left + rect.width / 2 - left) / scaleX,
+      (rect.top + rect.height / 2 - top) / scaleY,
+    ])
   }
   const routes = computeToolRoutes(centers, edges, [canvas.clientWidth, canvas.clientHeight])
   const byEdge = new Map(routes.map((route) => [route.edgeIndex, route]))

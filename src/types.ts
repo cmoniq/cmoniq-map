@@ -332,7 +332,15 @@ export interface MapSelectionState {
   readonly lens: LayerLens | null
   readonly search: string
   readonly allNames: boolean
+  readonly issuesOnly: boolean
+  readonly types: readonly string[]
   readonly activeLayers: readonly string[]
+}
+
+/** Link resolved by a host tool for opening a selected part's own cockpit or surface. */
+export interface PartLinkSpec {
+  readonly href: string
+  readonly label?: string
 }
 
 /** Options accepted by `mountMap()`. */
@@ -343,6 +351,8 @@ export interface RenderMapOptions {
   readonly resolveMark?: (item: Pick<MapPart, "id" | "mark" | "icon" | "scope">) => string | null | undefined
   /** Optional host callback resolving a relative `docs` path to a full URL. */
   readonly resolveDocs?: (docsPath: string) => string
+  /** Optional host callback resolving a live cockpit or tool link for a selected part. */
+  readonly resolvePartLink?: (part: MapPart) => PartLinkSpec | null | undefined
   /** Initial runtime layers pushed on mount (may start in `"loading"` state). */
   readonly initialLayers?: readonly LayerSnapshot[]
   /** Layer IDs switched on initially (defaults to all `initialLayers` IDs). */

@@ -7,7 +7,9 @@ import {
 } from "./layers.js"
 import { isEdgeInLens } from "./lens.js"
 import { getMachineMembers } from "./render-canvas.js"
+import { isEdgeRelevantToIssues } from "./render-filters.js"
 import type { InspectorRefs } from "./render-panel.js"
+import type { ZoomControlsRefs } from "./render-zoom.js"
 import type {
   LayerLens,
   LayerSnapshot,
@@ -26,7 +28,9 @@ export interface MapChromeRefs {
   readonly viewsGroup: HTMLDivElement
   readonly layersGroup: HTMLDivElement
   readonly lensesGroup: HTMLDivElement
+  readonly issuesButton: HTMLButtonElement
   readonly namesButton: HTMLButtonElement
+  readonly zoomRefs: ZoomControlsRefs
   readonly searchInput: HTMLInputElement
   readonly warningsList: HTMLUListElement
   readonly machinesCanvas: HTMLDivElement
@@ -43,6 +47,8 @@ export interface MapFilterState {
   readonly machine: string | null
   readonly lens: LayerLens | null
   readonly search: string
+  readonly issuesOnly: boolean
+  readonly types: readonly string[]
 }
 
 /** Construct the static map shell, controls bar, inspector panel, and key legend. */
@@ -58,12 +64,53 @@ export function buildMapChrome(
   const layersGroup = createEl(doc, "div", { class: "lc-map-layers", role: "group", "aria-label": "Layers" })
   const lensesGroup = createEl(doc, "div", { class: "lc-map-lenses", role: "group", "aria-label": "Focus" })
   lensesGroup.hidden = true
+  const issuesButton = createEl(doc, "button", {
+    type: "button",
+    class: "lc-button lc-button-small lc-map-issues",
+    "aria-pressed": "false",
+    text: "Issues only",
+  })
+  issuesButton.hidden = true
   const namesButton = createEl(doc, "button", {
     type: "button",
     class: "lc-button lc-button-small lc-map-names",
     "aria-pressed": "false",
     text: "Show names",
   })
+  const zoomOutButton = createEl(doc, "button", {
+    type: "button",
+    class: "lc-button lc-button-small",
+    "data-zoom": "out",
+    "aria-label": "Zoom out",
+    text: "−",
+  })
+  const zoomResetButton = createEl(doc, "button", {
+    type: "button",
+    class: "lc-button lc-button-small",
+    "data-zoom": "reset",
+    "aria-label": "Reset zoom to 100%",
+    text: "100%",
+  })
+  const zoomInButton = createEl(doc, "button", {
+    type: "button",
+    class: "lc-button lc-button-small",
+    "data-zoom": "in",
+    "aria-label": "Zoom in",
+    text: "+",
+  })
+  const zoomFitButton = createEl(doc, "button", {
+    type: "button",
+    class: "lc-button lc-button-small",
+    "data-zoom": "fit",
+    "aria-pressed": "false",
+    text: "Fit",
+  })
+  const zoomGroup = createEl(doc, "div", { class: "lc-map-zoom", role: "group", "aria-label": "Canvas zoom" }, [
+    zoomOutButton,
+    zoomResetButton,
+    zoomInButton,
+    zoomFitButton,
+  ])
   const searchInput = createEl(doc, "input", { type: "search", placeholder: "Part, type, address", autocomplete: "off" })
   const searchLabel = createEl(doc, "label", { class: "lc-map-search" }, [createEl(doc, "span", { text: "Search" }), searchInput])
 
@@ -71,7 +118,18 @@ export function buildMapChrome(
   const stage = createEl(doc, "div", { class: "lc-map-stage" })
   const machinesCanvas = createEl(doc, "div", { class: "lc-map-canvas is-topology" })
   const toolsCanvas = createEl(doc, "div", { class: "lc-map-canvas is-tools" })
-  const toolsScroll = createEl(doc, "div", { class: "lc-map-scroll" }, [toolsCanvas])
+  const zoomStage = createEl(doc, "div", { class: "lc-map-zoom-stage" }, [toolsCanvas])
+  const toolsScroll = createEl(doc, "div", { class: "lc-map-scroll" }, [zoomStage])
+  const zoomRefs: ZoomControlsRefs = {
+    group: zoomGroup,
+    outButton: zoomOutButton,
+    resetButton: zoomResetButton,
+    inButton: zoomInButton,
+    fitButton: zoomFitButton,
+    scrollEl: toolsScroll,
+    zoomStage,
+    toolsCanvas,
+  }
 
   const panelTitle = createEl(doc, "h2", { "aria-live": "polite", tabindex: "-1" })
   const panelNote = createEl(doc, "p")
@@ -129,7 +187,7 @@ export function buildMapChrome(
   ])
 
   if (options.showControls !== false) {
-    controlsBar.append(levelsGroup, viewsGroup, layersGroup, lensesGroup, namesButton, searchLabel)
+    controlsBar.append(levelsGroup, viewsGroup, layersGroup, lensesGroup, issuesButton, namesButton, zoomGroup, searchLabel)
     root.append(controlsBar)
   }
   root.append(warningsList, stage)
@@ -142,7 +200,9 @@ export function buildMapChrome(
     viewsGroup,
     layersGroup,
     lensesGroup,
+    issuesButton,
     namesButton,
+    zoomRefs,
     searchInput,
     warningsList,
     machinesCanvas,
@@ -153,7 +213,7 @@ export function buildMapChrome(
   }
 }
 
-/** Return true when an edge matches the current search query, level, view, and selection. */
+/** Return true when an edge matches the current search query, type/issue filters, level, view, and selection. */
 export function isEdgeVisible(
   map: MapDocument,
   filter: MapFilterState,
@@ -161,7 +221,20 @@ export function isEdgeVisible(
   edge: MapConnection | TopologyLink,
   toolById: ReadonlyMap<string, MapPart>,
   machineById: ReadonlyMap<string, TopologyNode>,
+  issueContext?: {
+    readonly issueNodeIds: ReadonlySet<string>
+    readonly layerStore: ReadonlyMap<string, LayerSnapshot>
+    readonly activeLayers: ReadonlySet<string>
+  },
 ): boolean {
+  if (filter.types.length > 0 && !filter.types.includes(edge.type)) return false
+  if (
+    filter.issuesOnly &&
+    issueContext &&
+    !isEdgeRelevantToIssues(edge, level, issueContext.issueNodeIds, issueContext.layerStore, issueContext.activeLayers)
+  ) {
+    return false
+  }
   if (filter.search) {
     const byId = level === "tools" ? toolById : machineById
     const types = level === "tools" ? map.tools.types : (map.topology?.types ?? {})

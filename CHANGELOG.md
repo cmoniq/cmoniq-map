@@ -2,6 +2,20 @@
 
 All notable changes to `@cmoniq/cmoniq-map` are documented here.
 
+## 0.4.0 - 2026-12-31
+
+### Added
+
+- Show the map inside your own page: `createHostMapController` loads the map and its layers through callbacks that you provide, and remembers the chosen layers and view in the browser.
+- Open the map in a pop-up from a button in your page header with `createMapDialogController`. It returns the focus to the button when it closes. When the focus is inside the map, the first `Escape` clears the active filter and the second one closes the pop-up.
+- Find problems faster: an "Issues only" filter, a legend that filters by connection type, and controls to zoom the map and fit it to the view.
+- Jump from a part to its neighbors in the side panel, and link a part to a page of your own with the option `resolvePartLink` of `mountMap`.
+- Turn full links to your own page into in-page `#...` links with `normalizeSameOriginMapLink` and `normalizeLayerSnapshotSameOriginLinks`.
+
+### Changed
+
+- The public map names two more connections: from agents to `wotter` over MCP, and from `ide-adapter` to `quotapus`.
+
 ## 0.3.0 - 2026-12-31
 
 ### Added
